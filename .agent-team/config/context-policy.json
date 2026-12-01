@@ -1,0 +1,55 @@
+{
+  "version": "1.0.0",
+  "measurement": {
+    "prefer": "runtime_reported_context_usage",
+    "allow_estimate": true,
+    "never_claim_exact_percentage_without_telemetry": true,
+    "fallbacks": [
+      "step_count",
+      "elapsed_work_segments",
+      "task_complexity",
+      "manual_checkpoint_interval"
+    ]
+  },
+  "thresholds_percent": {
+    "monitor": 60,
+    "checkpoint": 75,
+    "prepare_rotation": 85,
+    "emergency": 90
+  },
+  "actions": {
+    "monitor": "Refresh task state and avoid loading unrelated context.",
+    "checkpoint": "Write a complete checkpoint; update task, decisions, files, tests, and Git state.",
+    "prepare_rotation": "Stop accepting new work; finish only safe atomic operations; checkpoint; hand off at a safe point.",
+    "emergency": "Prioritize preserving work; do not start new edits or risky operations; checkpoint minimum recoverable state immediately."
+  },
+  "rotation_safety": {
+    "never_rotate_during_file_write": true,
+    "never_rotate_during_database_migration": true,
+    "never_rotate_during_non_idempotent_command": true,
+    "wait_for_active_tool_calls_to_finish": true,
+    "require_checkpoint_before_rotation": true,
+    "new_session_must_verify_repository_state": true
+  },
+  "checkpoint_triggers": [
+    "threshold_reached",
+    "before_context_compaction_if_available",
+    "before_session_rotation",
+    "before_long_idle_or_runtime_shutdown",
+    "task_scope_or_owner_changes",
+    "before_high_risk_operation",
+    "after_major_architecture_decision",
+    "after_each_completed_task"
+  ],
+  "recovery_minimum_read_order": [
+    "AGENTS.md",
+    "CLAUDE.md_if_claude_runtime",
+    ".agent-team/state/task_record",
+    "latest_checkpoint",
+    "relevant_architecture_decisions",
+    "relevant_contracts",
+    "git_status_and_diff",
+    "relevant_test_results"
+  ],
+  "note": "Thresholds are starting defaults, not universal safe limits. Tune per actual model context window and runtime telemetry."
+}

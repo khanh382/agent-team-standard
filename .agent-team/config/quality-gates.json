@@ -1,0 +1,79 @@
+{
+  "version": "1.0.0",
+  "policy": {
+    "no_self_approval": true,
+    "no_claim_without_evidence": true,
+    "required_for_behavior_change": [
+      "targeted_test",
+      "review"
+    ],
+    "required_before_merge": [
+      "review",
+      "lint_if_configured",
+      "typecheck_if_configured",
+      "unit_tests_if_configured",
+      "build_if_configured"
+    ],
+    "e2e_required_for_user_flows": true,
+    "security_review_required_for_sensitive_changes": true
+  },
+  "gates": [
+    {
+      "id": "scope",
+      "name": "Scope and diff inspection",
+      "required": true,
+      "evidence": [
+        "task_scope",
+        "git_diff_review"
+      ]
+    },
+    {
+      "id": "lint",
+      "name": "Lint",
+      "required_when_available": true,
+      "command_source": "project_package_scripts_or_documented_test_command"
+    },
+    {
+      "id": "typecheck",
+      "name": "Type check",
+      "required_when_available": true,
+      "command_source": "project_package_scripts_or_documented_test_command"
+    },
+    {
+      "id": "unit",
+      "name": "Unit tests",
+      "required_when_available": true,
+      "command_source": "project_package_scripts_or_documented_test_command"
+    },
+    {
+      "id": "integration",
+      "name": "Integration tests",
+      "required_when_available": true,
+      "command_source": "project_package_scripts_or_documented_test_command"
+    },
+    {
+      "id": "e2e",
+      "name": "End-to-end tests",
+      "required_for_user_flows": true,
+      "command_source": "project_package_scripts_or_test_harness"
+    },
+    {
+      "id": "build",
+      "name": "Build",
+      "required_when_available": true,
+      "command_source": "project_package_scripts_or_documented_build_command"
+    },
+    {
+      "id": "security",
+      "name": "Security checks",
+      "required_for_auth_payment_permissions_or_sensitive_data": true,
+      "command_source": "project_security_tooling"
+    }
+  ],
+  "closure": {
+    "task_requires": "review_and_required_gates_passed",
+    "bug_requires": "original_reproduction_passed_and_regression_gates_passed",
+    "allow_waiver": true,
+    "waiver_requires": "human_approval_reason_and_audit_record"
+  }
+}

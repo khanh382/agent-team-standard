@@ -1,0 +1,48 @@
+{
+  "version": "1.0.0",
+  "principles": [
+    "contract_first",
+    "single_source_of_truth",
+    "explicit_module_boundaries",
+    "small_cohesive_changes",
+    "backward_compatibility_by_default",
+    "no_unapproved_architecture_drift"
+  ],
+  "protected_decisions": [
+    "framework_or_major_dependency_choice",
+    "repository_boundary_or_package_boundary",
+    "authentication_and_authorization_model",
+    "database_schema_and_migration_strategy",
+    "public_api_contract",
+    "event_or_queue_contract",
+    "deployment_topology",
+    "secret_management_and_security_controls"
+  ],
+  "required_artifacts_for_change": {
+    "architecture_change": [
+      "ADR",
+      "impact_analysis",
+      "migration_or_rollback_plan",
+      "human_approval"
+    ],
+    "api_contract_change": [
+      "updated_contract",
+      "consumer_impact_list",
+      "contract_tests"
+    ],
+    "database_change": [
+      "migration",
+      "rollback_or_recovery_plan",
+      "data_impact_assessment",
+      "tests"
+    ]
+  },
+  "agent_must_not": [
+    "invent_business_rules",
+    "silently_rename_public_fields",
+    "create_duplicate_auth_system",
+    "change_contract_without_consumer_coordination",
+    "bypass_quality_gate",
+    "modify_out_of_scope_files_without_approval"
+  ]
+}

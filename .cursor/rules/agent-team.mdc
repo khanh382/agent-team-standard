@@ -1,0 +1,6 @@
+---
+description: Shared Agent Team guardrails for this repository
+alwaysApply: true
+---
+
+Read `AGENTS.md` before changing code. Follow the active task's allowed/forbidden paths, dependencies and acceptance criteria. Do not modify protected API/database/auth/architecture contracts without coordinator approval. Use isolated Git worktrees for parallel Workers; never overlap write ownership. Add tests for behavior changes. Report exact test evidence and Git state. Follow `.agent-team/workflows/context-lifecycle.md` for checkpoints and handoffs. Do not close bugs without reproducing the original scenario and passing regression evidence. Ask for human approval before production deployment, destructive migrations, production data changes, security boundary changes or secret/permission escalation.

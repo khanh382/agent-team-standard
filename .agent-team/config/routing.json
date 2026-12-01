@@ -1,0 +1,47 @@
+{
+  "version": "1.0.0",
+  "default_role": "general_coder",
+  "routing": {
+    "api": [
+      "api_coder"
+    ],
+    "backend": [
+      "api_coder"
+    ],
+    "database": [
+      "api_coder"
+    ],
+    "web": [
+      "web_coder"
+    ],
+    "frontend_public": [
+      "web_coder"
+    ],
+    "admin": [
+      "admin_coder"
+    ],
+    "dashboard_admin": [
+      "admin_coder"
+    ],
+    "bug_triage": [
+      "bug_manager",
+      "bug_analyzer"
+    ],
+    "review": [
+      "reviewer"
+    ],
+    "qa": [
+      "qa_validator"
+    ],
+    "architecture": [
+      "planner_architect",
+      "technical_leader"
+    ]
+  },
+  "parallelization": {
+    "allow_only_if_dependencies_satisfied": true,
+    "require_non_overlapping_write_scopes": true,
+    "require_shared_contract_freeze": true,
+    "prefer_two_workers_until_stable": true
+  }
+}

@@ -1,0 +1,32 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Agent Team runtime state (retain placeholders and templates)
+.agent-team/state/runs/**
+.agent-team/state/tasks/**
+.agent-team/state/bugs/**
+.agent-team/state/checkpoints/**
+.agent-team/state/reports/**
+.agent-team/state/decisions/**
+!.agent-team/state/**/.gitkeep
+!.agent-team/state/README.md
+
+# Tool/runtime logs
+*.log
+.orca-cache/
+.opencode/cache/
+
+# Common generated files
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+build/
+coverage/
+.next/
+.turbo/

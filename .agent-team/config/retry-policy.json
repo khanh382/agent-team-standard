@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "defaults": {
+    "max_attempts": 3,
+    "retry_only_after_failure_analysis": true,
+    "require_new_evidence_or_changed_approach": true,
+    "backoff_seconds": [
+      30,
+      120,
+      300
+    ]
+  },
+  "retryable": [
+    "transient_tool_failure",
+    "agent_session_lost_after_checkpoint",
+    "flaky_test_after_environment_check",
+    "worker_failed_with_actionable_diagnostic"
+  ],
+  "not_retryable_without_human_decision": [
+    "destructive_operation",
+    "missing_permission",
+    "missing_secret_or_credential",
+    "unclear_acceptance_criteria",
+    "repeated_same_failure_without_new_hypothesis",
+    "production_data_risk"
+  ],
+  "on_exhaustion": "mark_blocked_escalate_to_leader_and_human_owner",
+  "idempotency": {
+    "require_idempotency_review_for_retries": true,
+    "never_repeat_non_idempotent_actions_blindly": true
+  }
+}

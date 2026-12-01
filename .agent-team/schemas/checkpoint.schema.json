@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/agent-team/checkpoint.schema.json",
+  "title": "Agent Context Checkpoint",
+  "type": "object",
+  "required": ["checkpoint_id", "agent", "created_at", "objective", "task_id", "completed_work", "incomplete_work", "modified_files", "git_state", "tests", "next_actions"],
+  "properties": {
+    "checkpoint_id": {"type": "string"},
+    "agent": {"type": "string"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "context_usage_percent": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+    "objective": {"type": "string"},
+    "task_id": {"type": ["string", "null"]},
+    "completed_work": {"type": "array", "items": {"type": "string"}},
+    "incomplete_work": {"type": "array", "items": {"type": "string"}},
+    "modified_files": {"type": "array", "items": {"type": "string"}},
+    "decisions": {"type": "array", "items": {"type": "string"}},
+    "git_state": {"type": "object"},
+    "tests": {"type": "array", "items": {"type": "object"}},
+    "blockers": {"type": "array", "items": {"type": "string"}},
+    "next_actions": {"type": "array", "items": {"type": "string"}},
+    "handoff_verified": {"type": "boolean", "default": false}
+  },
+  "additionalProperties": true
+}

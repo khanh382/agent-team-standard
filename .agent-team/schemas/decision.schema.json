@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/agent-team/decision.schema.json",
+  "title": "Architecture Decision Record",
+  "type": "object",
+  "required": ["decision_id", "title", "status", "context", "decision", "consequences", "created_at"],
+  "properties": {
+    "decision_id": {"type": "string"},
+    "title": {"type": "string"},
+    "status": {"enum": ["proposed", "approved", "rejected", "superseded"]},
+    "context": {"type": "string"},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "decision": {"type": "string"},
+    "consequences": {"type": "array", "items": {"type": "string"}},
+    "approved_by": {"type": ["string", "null"]},
+    "created_at": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": true
+}
