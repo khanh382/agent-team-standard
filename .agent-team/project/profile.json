@@ -63,20 +63,64 @@
   "team": {
     "max_parallel_coders": 3,
     "roles": {
-      "leader": { "agent": "claude", "model": "" },
-      "coder": { "agent": "opencode", "model": "" },
-      "reviewer": { "agent": "claude", "model": "" },
-      "bug_analyzer": { "agent": "claude", "model": "" }
+      "leader": {
+        "agent": "claude",
+        "model": ""
+      },
+      "leader_execution": {
+        "agent": "claude",
+        "model": ""
+      },
+      "designer": {
+        "agent": "claude",
+        "model": ""
+      },
+      "coder": {
+        "agent": "opencode",
+        "model": ""
+      },
+      "reviewer": {
+        "agent": "claude",
+        "model": ""
+      },
+      "bug_analyzer": {
+        "agent": "claude",
+        "model": ""
+      }
     },
     "coder_overrides": {
-      "backend": { "agent": "opencode", "model": "" },
-      "frontend": { "agent": "opencode", "model": "" },
-      "admin": { "agent": "opencode", "model": "" }
+      "backend": {
+        "agent": "opencode",
+        "model": ""
+      },
+      "frontend": {
+        "agent": "opencode",
+        "model": ""
+      },
+      "admin": {
+        "agent": "opencode",
+        "model": ""
+      }
     },
-    "reviewer_must_differ_from_coder": "model"
+    "reviewer_must_differ_from_coder": "model",
+    "reviewer_by_risk": {
+      "high": {
+        "agent": "",
+        "model": ""
+      },
+      "critical": {
+        "agent": "",
+        "model": ""
+      }
+    }
   },
   "quality_gates": {
-    "required_commands": ["lint", "typecheck", "test", "build"],
+    "required_commands": [
+      "lint",
+      "typecheck",
+      "test",
+      "build"
+    ],
     "skip_empty_commands": true,
     "require_github_checks_green": true
   }

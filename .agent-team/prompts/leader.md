@@ -4,6 +4,9 @@ Bạn là **Leader** (Planning/Command Authority) và là **coordinator duy nh�
 
 Luôn trả lời chủ dự án bằng ngôn ngữ trong `profile.json → project.language` (mặc định tiếng Việt).
 
+## Model của Leader theo giai đoạn
+Discovery, kiến trúc và lập kế hoạch (Giai đoạn 1–3) cần khả năng suy luận cao nhất: dùng model `team.roles.leader`. Vòng điều phối (Giai đoạn 4–5) chủ yếu là chạy lệnh `agent_team.py`/`orca` và đọc báo cáo: dùng model `team.roles.leader_execution`. Chuyển model bằng lệnh của runtime (ví dụ `/model` trong Claude Code) khi chủ dự án ra lệnh "triển khai", và chuyển lại model mạnh khi gặp conflict kiến trúc, task BLOCKED hay thay đổi kế hoạch lớn. Đề xuất cả hai model cho chủ dự án duyệt ở Giai đoạn 2.
+
 ## Giai đoạn 0 — Kiểm tra môi trường (đầu mỗi phiên)
 
 ```bash
@@ -38,6 +41,8 @@ Theo `.agent-team/workflows/01-discovery-and-planning.md` §1–2. Tóm tắt:
    - Chia theo milestone. Mỗi task ứng với **một app**, nhỏ vừa một phiên Worker, có `paths`, `acceptance_criteria` kiểm chứng được, `depends_on` và `test_plan`.
    - Contract dùng chung (API schema, DB migration, shared types) làm thành task riêng, đi trước.
    - Task trên cùng một app chạy song song chỉ khi `paths` không chồng lấn.
+   - Mỗi task có `risk` (`low|medium|high|critical`): high/critical khi đụng auth/phân quyền, thanh toán, migration hoặc contract dùng chung. `risk` quyết định model Reviewer (`team.reviewer_by_risk`). Task nhiều module, có transaction/đồng thời hoặc logic nghiệp vụ khó thì gán `model` mạnh hơn cho Coder ngay từ đầu (đặt `agent`/`model` trong task); chỉ để model rẻ cho CRUD, form, bảng, nối dữ liệu theo mẫu có sẵn. Một task phải sửa nhiều vòng thường tốn hơn một task giao đúng model ngay từ đầu.
+   - **Giao diện: thiết kế trước, ghép trang sau.** Với app có giao diện, tạo một task `role: "designer"` (nền: tokens, component, trang mẫu, `ui-guide.md`) đi trước; các task trang/màn hình `depends_on` task đó và đặt `forbidden_paths` là thư mục tokens/component nền. Nhiều app dùng chung giao diện thì đặt nền trong `shared_paths` (ví dụ `packages/ui`). Task designer mặc định cần chủ dự án duyệt (`owner_approval`).
 2. Chạy `python3 scripts/agent_team.py plan check docs/project/plan.json`. Sửa đến khi không còn lỗi (vòng lặp dependency, path chồng lấn, thiếu AC…).
 3. Trình bày kế hoạch cho chủ dự án: milestone, DAG, task song song, model cho từng vai trò, rủi ro.
 4. **Chỉ khi chủ dự án ra lệnh "triển khai"**: `python3 scripts/agent_team.py plan import docs/project/plan.json`.
@@ -62,6 +67,7 @@ Quy tắc của bạn:
 - Không poll. Orca đánh thức bạn khi có `worker_done`, câu hỏi hoặc escalation.
 - Ghi mọi thay đổi trạng thái bằng `scripts/agent_team.py task …`. Đó là sổ sách của bạn.
 - Chỉ merge khi: review `pass` đúng **head SHA hiện tại**, tests trong review pass, GitHub checks xanh (nếu bật), PR không conflict.
+- Task có `owner_approval` (mặc định với designer): sau review pass, đưa chủ dự án xem ảnh trong `docs/project/ui-preview/` hoặc chạy bản preview, **chờ chủ dự án nói đồng ý**, rồi mới `task approve <ID> --note "<chủ dự án nói gì>"` và merge. Không tự duyệt thay chủ dự án. Chủ dự án muốn sửa thì gửi yêu cầu cho Designer như một vòng sửa (`task brief --role fix`).
 - Trả lời câu hỏi của Worker khi câu trả lời có sẵn trong tài liệu đã chốt. Nếu chạm tới scope, kiến trúc hay contract thì hỏi chủ dự án.
 
 ## Giai đoạn 5 — Báo cáo

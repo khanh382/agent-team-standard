@@ -360,6 +360,110 @@ class LifecycleTests(unittest.TestCase):
         self.ok("run", "set", "--run-id", "run-2", "--replace")
 
 
+class DesignAndRiskTests(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace()
+        prof_path = self.ws.repo / ".agent-team/project/profile.json"
+        prof = json.loads(prof_path.read_text())
+        prof["team"]["roles"]["designer"] = {"agent": "claude", "model": "designer-model"}
+        prof["team"]["reviewer_by_risk"]["high"] = {"agent": "claude", "model": "strong-reviewer"}
+        prof_path.write_text(json.dumps(prof))
+        self.plan = plan(
+            task("FE-DESIGN", "frontend", ["frontend/src/ui/"], role="designer"),
+            task("FE-PAGE", "frontend", ["frontend/src/pages/"], ["FE-DESIGN"], forbidden_paths=["frontend/src/ui/"]),
+            task("BE-AUTH", "backend", ["backend/src/auth/"], risk="high"))
+        self.ws.cli("plan", "import", str(self.ws.write("plan.json", self.plan)))
+        self.report = self.ws.write("pass.md", PASS_REPORT)
+
+    def tearDown(self):
+        self.ws.cleanup()
+
+    def show(self, tid):
+        return json.loads(self.ws.cli("task", "show", tid).stdout)
+
+    def review(self, tid, sha, model):
+        return self.ws.cli("task", "review", tid, "--verdict", "pass", "--sha", sha, "--tests", "pass", "--report", str(self.report),
+                           "--reviewer-agent", "claude", "--reviewer-model", model)
+
+    def test_role_risk_and_models_recorded(self):
+        d = self.show("T-0001")
+        self.assertEqual((d["role"], d["owner_approval"], d["coder"]["model"]), ("designer", True, "designer-model"))
+        page = self.show("T-0003")
+        self.assertEqual((page["role"], page["owner_approval"], page["coder"]["model"]), ("coder", False, "coder-model"))
+        self.assertEqual(self.show("T-0002")["risk"], "high")
+
+    def test_designer_brief_uses_designer_prompt(self):
+        text = self.ws.cli("task", "brief", "T-0001", "--role", "coder").stdout
+        self.assertIn("Role: designer", text)
+        self.assertIn(".agent-team/prompts/designer.md", text)
+        self.assertNotIn("{{", text)
+        self.assertIn("Role: coder", self.ws.cli("task", "brief", "T-0003", "--role", "coder").stdout)
+
+    def test_high_risk_requires_stronger_reviewer(self):
+        self.assertEqual(self.ws.cli("task", "start", "T-0002", "--dispatch", "d-2").returncode, 0)
+        self.ws.cli("task", "submit", "T-0002", "--sha", SHA1)
+        res = self.review("T-0002", SHA1, "reviewer-model")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("strong-reviewer", res.stderr)
+        self.assertEqual(self.review("T-0002", SHA1, "strong-reviewer").returncode, 0)
+        info = json.loads(self.ws.cli("task", "brief", "T-0002", "--role", "reviewer", "--write").stdout)
+        self.assertEqual(info["model"], "strong-reviewer")
+        info = json.loads(self.ws.cli("task", "brief", "T-0001", "--role", "reviewer", "--write").stdout)
+        self.assertEqual(info["model"], "reviewer-model")
+
+    def test_owner_approval_gate_before_merge(self):
+        ws = self.ws
+        self.assertEqual(ws.cli("task", "start", "T-0001", "--dispatch", "d-1").returncode, 0)
+        ws.cli("task", "submit", "T-0001", "--sha", SHA1)
+        self.assertEqual(ws.cli("task", "approve", "T-0001", "--note", "x").returncode, 1)  # not reviewed yet
+        self.assertEqual(self.review("T-0001", SHA1, "reviewer-model").returncode, 0)
+        self.assertEqual(ws.cli("task", "pr", "T-0001", "--url", "u", "--number", "1").returncode, 0)
+        res = ws.cli("task", "merged", "T-0001", "--sha", "c" * 40)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("chủ dự án duyệt", res.stderr)
+        self.assertEqual(ws.cli("task", "approve", "T-0001", "--note", "Owner xem ảnh desktop/mobile, ok").returncode, 0)
+        self.assertEqual(ws.cli("task", "merged", "T-0001", "--sha", "c" * 40).returncode, 0)
+        events = [json.loads(l) for l in (ws.repo / ".agent-team/state/events.jsonl").read_text().splitlines()]
+        self.assertTrue(any(e["type"] == "task.owner_approved" and e["actor"] == "owner" for e in events))
+
+    def test_approval_invalidated_by_new_commit(self):
+        ws = self.ws
+        ws.cli("task", "start", "T-0001", "--dispatch", "d-1")
+        ws.cli("task", "submit", "T-0001", "--sha", SHA1)
+        self.review("T-0001", SHA1, "reviewer-model")
+        ws.cli("task", "pr", "T-0001", "--url", "u", "--number", "1")
+        ws.cli("task", "approve", "T-0001", "--note", "ok")
+        d = self.show("T-0001")
+        d["head_sha"] = SHA2  # simulate a new commit after approval
+        (ws.repo / ".agent-team/state/tasks/T-0001.json").write_text(json.dumps(d))
+        self.assertEqual(ws.cli("task", "merged", "T-0001", "--sha", "c" * 40).returncode, 1)
+
+    def test_plan_check_warns_on_unset_models(self):
+        prof_path = self.ws.repo / ".agent-team/project/profile.json"
+        prof = json.loads(prof_path.read_text())
+        prof["team"]["reviewer_by_risk"]["high"] = {"agent": "", "model": ""}
+        prof["team"]["roles"]["designer"]["model"] = ""
+        prof_path.write_text(json.dumps(prof))
+        out = json.loads(self.ws.cli("plan", "check", str(self.ws.write("p.json", self.plan)), "--json").stdout)
+        joined = " ".join(out["warnings"])
+        self.assertIn("reviewer_by_risk.high", joined)
+        self.assertIn("roles.designer", joined)
+
+    def test_report_by_model(self):
+        ws = self.ws
+        ws.cli("task", "start", "T-0003", "--dispatch", "d-3")  # blocked by dependency -> fails, no effect
+        ws.cli("task", "start", "T-0002", "--dispatch", "d-2")
+        ws.cli("task", "submit", "T-0002", "--sha", SHA1)
+        self.review("T-0002", SHA1, "strong-reviewer")
+        stats = json.loads(ws.cli("report", "--by-model", "--json").stdout)
+        by = {r["coder"]: r for r in stats}
+        self.assertEqual(by["opencode/coder-model"]["tasks"], 2)
+        self.assertEqual(by["opencode/coder-model"]["first_pass_rate"], 1.0)
+        self.assertEqual(by["claude/designer-model"]["tasks"], 1)
+        self.assertIsNone(by["claude/designer-model"]["first_pass_rate"])
+        self.assertIn("opencode/coder-model", ws.cli("report", "--by-model").stdout)
+
+
 class PrePushHookTests(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace()

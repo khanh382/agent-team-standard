@@ -8,6 +8,7 @@ File này áp dụng cho mọi agent (Claude Code, OpenCode, Codex…) làm vi�
 |---|---|---|
 | Chủ dự án, trò chuyện trực tiếp | **Leader** | `CLAUDE.md` → `.agent-team/prompts/leader.md` |
 | Orca, prompt có **Task ID + Dispatch ID** và ghi "Role: coder" | **Coder (Worker)** | `.agent-team/prompts/coder.md` |
+| Orca, prompt ghi "Role: designer" | **Designer (Worker)** | `.agent-team/prompts/designer.md` (+ quy tắc Coder) |
 | Orca, prompt ghi "Role: reviewer" | **Reviewer** | `.agent-team/prompts/reviewer.md` |
 | Orca, prompt ghi "Role: bug-analyzer" | **Bug Analyzer** | `.agent-team/prompts/bug-analyzer.md` |
 

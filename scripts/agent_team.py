@@ -302,10 +302,13 @@ def deps_satisfied(ctx: Ctx, task: dict, by_id: Dict[str, dict]) -> Tuple[bool, 
     return not missing, missing
 
 
-def coder_for(ctx: Ctx, app_id: str, override: Optional[dict] = None) -> dict:
+def coder_for(ctx: Ctx, app_id: str, override: Optional[dict] = None, role: str = "coder") -> dict:
     team = ctx.profile.get("team", {})
-    base = dict(team.get("roles", {}).get("coder", {}))
-    base.update({k: v for k, v in team.get("coder_overrides", {}).get(app_id, {}).items() if v})
+    if role == "designer":
+        base = dict(team.get("roles", {}).get("designer") or team.get("roles", {}).get("coder", {}))
+    else:
+        base = dict(team.get("roles", {}).get("coder", {}))
+        base.update({k: v for k, v in team.get("coder_overrides", {}).get(app_id, {}).items() if v})
     if override:
         base.update({k: v for k, v in override.items() if v})
     return {"agent": base.get("agent", ""), "model": base.get("model", "")}
@@ -314,6 +317,14 @@ def coder_for(ctx: Ctx, app_id: str, override: Optional[dict] = None) -> dict:
 def role_cfg(ctx: Ctx, role: str) -> dict:
     cfg = ctx.profile.get("team", {}).get("roles", {}).get(role, {})
     return {"agent": cfg.get("agent", ""), "model": cfg.get("model", "")}
+
+
+def reviewer_for(ctx: Ctx, task: dict) -> dict:
+    """Expected reviewer for a task: default reviewer, upgraded by task risk (profile.team.reviewer_by_risk)."""
+    base = role_cfg(ctx, "reviewer")
+    tier = ctx.profile.get("team", {}).get("reviewer_by_risk", {}).get(task.get("risk") or "medium") or {}
+    base.update({k: v for k, v in tier.items() if v})
+    return base
 
 
 def max_review_rounds(ctx: Ctx, task: dict) -> int:
@@ -360,7 +371,7 @@ def validate_framework(ctx: Ctx) -> List[str]:
         if not (ctx.templates / name).exists():
             errors.append(f"framework: thiếu template {name}")
     for rel in ("AGENTS.md", "CLAUDE.md", ".agent-team/prompts/leader.md", ".agent-team/prompts/coder.md",
-                ".agent-team/prompts/reviewer.md", ".agent-team/hooks/pre-push"):
+                ".agent-team/prompts/reviewer.md", ".agent-team/prompts/designer.md", ".agent-team/hooks/pre-push"):
         if not (ctx.root / rel).exists():
             errors.append(f"framework: thiếu {rel}")
     return errors
@@ -395,6 +406,11 @@ def check_plan(ctx: Ctx, plan: dict) -> Tuple[List[str], List[str], List[List[st
                 errors.append(f"{k}: depends_on '{d}' không tồn tại")
         if t.get("milestone") and milestones and t["milestone"] not in milestones:
             errors.append(f"{k}: milestone '{t['milestone']}' chưa khai báo")
+        tiers = ctx.profile.get("team", {}).get("reviewer_by_risk", {})
+        if t.get("risk") in ("high", "critical") and not (tiers.get(t["risk"]) or {}).get("model"):
+            warnings.append(f"{k}: risk={t['risk']} nhưng profile.team.reviewer_by_risk.{t['risk']} chưa đặt model — sẽ dùng reviewer mặc định")
+        if t.get("role") == "designer" and not ctx.profile.get("team", {}).get("roles", {}).get("designer", {}).get("model"):
+            warnings.append(f"{k}: role=designer nhưng profile.team.roles.designer chưa đặt model")
         if t.get("type") == "bug" and not t.get("bug"):
             warnings.append(f"{k}: task bug nên có mục 'bug' (steps/expected/actual)")
     # cycle detection + waves (Kahn)
@@ -621,7 +637,9 @@ def cmd_plan_import(ctx: Ctx, args) -> int:
                 "acceptance_criteria": t["acceptance_criteria"], "test_plan": t.get("test_plan", []),
                 "context_refs": t.get("context_refs", []), "notes": t.get("notes", ""), "bug": t.get("bug"),
                 "branch": ctx.framework["git_defaults"]["task_branch_pattern"].format(task_id=task_id, slug=slugify(t["title"])),
-                "coder": coder_for(ctx, t["app"], {"agent": t.get("agent", ""), "model": t.get("model", "")}),
+                "role": t.get("role", "coder"), "risk": t.get("risk", "medium"),
+                "owner_approval": t.get("owner_approval", t.get("role") == "designer"), "owner_approved": None,
+                "coder": coder_for(ctx, t["app"], {"agent": t.get("agent", ""), "model": t.get("model", "")}, t.get("role", "coder")),
                 "reviewer": {}, "orca": {}, "head_sha": None, "review_rounds": 0, "merge_conflict_rounds": 0,
                 "reviews": [], "pr": None, "merged_sha": None, "blocked_reason": None,
                 "created_at": stamp, "updated_at": stamp,
@@ -781,6 +799,8 @@ def brief_values(ctx: Ctx, task: dict, role: str) -> Dict[str, str]:
                             "- (xem report đầy đủ)"),
         "pr_url": (task.get("pr") or {}).get("url", "(chưa có PR)"),
         "conflict_note": task.get("conflict_note") or "—",
+        "role": task.get("role", "coder"),
+        "role_prompt": ".agent-team/prompts/designer.md" if task.get("role") == "designer" else ".agent-team/prompts/coder.md",
     }
 
 
@@ -799,7 +819,7 @@ def cmd_task_brief(ctx: Ctx, args) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     role_key = {"coder": "coder", "fix": "coder", "reviewer": "reviewer", "conflict": "reviewer", "bug-analyzer": "bug_analyzer"}[args.role]
-    who = task["coder"] if role_key == "coder" else role_cfg(ctx, role_key)
+    who = task["coder"] if role_key == "coder" else (reviewer_for(ctx, task) if role_key == "reviewer" else role_cfg(ctx, role_key))
     info = {"brief": str(path), "branch": task["branch"], "base": values["base"], "agent": who.get("agent"),
             "model": who.get("model")}
     if args.role in ("reviewer", "conflict"):
@@ -884,6 +904,10 @@ def cmd_task_review(ctx: Ctx, args) -> int:
                 raise CliError(f"cần --reviewer-{mode} để kiểm tra tính độc lập")
             if reviewer[mode] == task["coder"].get(mode):
                 raise CliError(f"reviewer trùng {mode} với coder ({reviewer[mode]}) — vi phạm review độc lập")
+        expected = reviewer_for(ctx, task)
+        if expected.get("model") and reviewer["model"] and reviewer["model"] != expected["model"] and not args.accept_reviewer_mismatch:
+            raise CliError(f"task risk={task.get('risk', 'medium')} cần reviewer model '{expected['model']}', nhận '{reviewer['model']}' "
+                           "(không hạ cấp review; dùng --accept-reviewer-mismatch nếu chủ dự án đồng ý)")
         report = Path(args.report)
         if not report.exists():
             raise CliError(f"không thấy report {report}")
@@ -949,6 +973,9 @@ def cmd_task_merged(ctx: Ctx, args) -> int:
             raise CliError("task chưa có PR")
         if not rev or rev["verdict"] != "pass" or not same_sha(rev["head_sha"], task.get("head_sha")):
             raise CliError("review pass không khớp head SHA hiện tại — không ghi nhận merge")
+        appr = task.get("owner_approved")
+        if task.get("owner_approval") and not (appr and same_sha(appr.get("head_sha"), task.get("head_sha"))):
+            raise CliError("task cần chủ dự án duyệt (giao diện/thiết kế) đúng head SHA hiện tại — chạy `task approve` sau khi chủ dự án đồng ý, TRƯỚC khi merge PR")
         task["merged_sha"] = sha
         transition(ctx, task, "MERGED", f"merged into {ctx.integration_branch}", {"merged_sha": sha, "pr": task["pr"]})
         save_task(ctx, task)
@@ -956,6 +983,20 @@ def cmd_task_merged(ctx: Ctx, args) -> int:
     print(f"{task['task_id']} → MERGED @ {sha[:12]}")
     if unblocked:
         print("Có thể dispatch tiếp: " + ", ".join(t["task_id"] for t in unblocked))
+    return 0
+
+
+def cmd_task_approve(ctx: Ctx, args) -> int:
+    with StateLock(ctx):
+        task = load_task(ctx, args.id)
+        if task["status"] not in ("APPROVED", "PR_OPEN"):
+            raise CliError(f"{task['task_id']} đang {task['status']} — chỉ ghi duyệt khi đã qua review (APPROVED/PR_OPEN)")
+        if not task.get("head_sha"):
+            raise CliError("task chưa có head SHA")
+        task["owner_approved"] = {"head_sha": task["head_sha"], "note": args.note, "ts": now_iso()}
+        append_event(ctx, "task.owner_approved", task["task_id"], {"head_sha": task["head_sha"], "note": args.note}, actor="owner")
+        save_task(ctx, task)
+    print(f"{task['task_id']}: chủ dự án đã duyệt @ {task['head_sha'][:12]} — có thể merge PR")
     return 0
 
 
@@ -1044,8 +1085,42 @@ def cmd_pr_body(ctx: Ctx, args) -> int:
     return 0
 
 
+def model_stats(tasks: List[dict]) -> List[dict]:
+    """Aggregate review outcomes per coder agent/model. Token/cost data is not collected by this framework."""
+    rows: Dict[str, dict] = {}
+    for t in tasks:
+        who = t.get("coder") or {}
+        key = f"{who.get('agent') or '?'}/{who.get('model') or '?'}"
+        r = rows.setdefault(key, {"coder": key, "tasks": 0, "reviewed": 0, "first_pass": 0, "merged": 0, "blocked": 0, "review_rounds": 0, "conflicts": 0})
+        r["tasks"] += 1
+        r["conflicts"] += t.get("merge_conflict_rounds", 0)
+        r["review_rounds"] += t.get("review_rounds", 0)
+        if t.get("reviews"):
+            r["reviewed"] += 1
+            r["first_pass"] += 1 if t["reviews"][0]["verdict"] == "pass" else 0
+        r["merged"] += 1 if t["status"] in ("MERGED", "DONE") else 0
+        r["blocked"] += 1 if t["status"] == "BLOCKED" else 0
+    for r in rows.values():
+        r["first_pass_rate"] = round(r["first_pass"] / r["reviewed"], 2) if r["reviewed"] else None
+        r["avg_review_rounds"] = round(r["review_rounds"] / r["reviewed"], 2) if r["reviewed"] else None
+    return sorted(rows.values(), key=lambda x: x["coder"])
+
+
 def cmd_report(ctx: Ctx, args) -> int:
     tasks = load_tasks(ctx)
+    if args.by_model:
+        stats = model_stats(tasks)
+        if args.json:
+            print(json.dumps(stats, ensure_ascii=False, indent=2))
+            return 0
+        print("Theo coder (agent/model) — chưa gồm token/chi phí (framework không thu thập; lấy từ Orca/provider nếu có):")
+        for r in stats:
+            print(f"  {r['coder']}: {r['tasks']} task, merged {r['merged']}, blocked {r['blocked']}, "
+                  f"qua review ngay vòng 1: {r['first_pass_rate'] if r['first_pass_rate'] is not None else 'n/a'}, "
+                  f"vòng review TB: {r['avg_review_rounds'] if r['avg_review_rounds'] is not None else 'n/a'}, conflict: {r['conflicts']}")
+        if not stats:
+            print("  (chưa có task)")
+        return 0
     counts: Dict[str, int] = {}
     for t in tasks:
         counts[t["status"]] = counts.get(t["status"], 0) + 1
@@ -1227,6 +1302,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--report", required=True)
     tr.add_argument("--reviewer-agent")
     tr.add_argument("--reviewer-model")
+    tr.add_argument("--accept-reviewer-mismatch", action="store_true")
     tp = add("pr", cmd_task_pr, "ghi nhận PR đã mở (→ PR_OPEN)", task, json_flag=False)
     tp.add_argument("id")
     tp.add_argument("--url", required=True)
@@ -1237,6 +1313,9 @@ def build_parser() -> argparse.ArgumentParser:
     tm = add("merged", cmd_task_merged, "đã merge vào nhánh tích hợp (→ MERGED)", task, json_flag=False)
     tm.add_argument("id")
     tm.add_argument("--sha", required=True)
+    tap = add("approve", cmd_task_approve, "ghi nhận chủ dự án đã duyệt (giao diện/thiết kế) trước khi merge", task, json_flag=False)
+    tap.add_argument("id")
+    tap.add_argument("--note", required=True, help="chủ dự án đã xem gì / nói gì")
     tbl = add("block", cmd_task_block, "chặn task, chờ quyết định", task, json_flag=False)
     tbl.add_argument("id")
     tbl.add_argument("--reason", required=True)
@@ -1249,7 +1328,8 @@ def build_parser() -> argparse.ArgumentParser:
     pb = add("pr-body", cmd_pr_body, "tạo tiêu đề + mô tả PR từ task và review", json_flag=False)
     pb.add_argument("id")
     pb.add_argument("--write", action="store_true")
-    add("report", cmd_report, "tổng quan tiến độ cho Leader/chủ dự án")
+    rp = add("report", cmd_report, "tổng quan tiến độ cho Leader/chủ dự án")
+    rp.add_argument("--by-model", action="store_true", help="thống kê chất lượng theo agent/model của coder")
 
     hk = sub.add_parser("hooks", help="git hooks").add_subparsers(dest="hooks_cmd", required=True)
     hi = add("install", cmd_hooks_install, "cài pre-push guard (core.hooksPath)", hk, json_flag=False)

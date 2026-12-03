@@ -41,9 +41,11 @@ Không tự suy diễn nghiệp vụ. Giả định chỉ thành yêu cầu khi 
 Quy tắc chia task:
 1. Một task, một app, một Coder. Kích thước vừa một phiên làm việc (khoảng 1–6 file trọng tâm).
 2. Contract trước, implement sau. Ví dụ: `BE-API-CONTRACT` → `BE-impl`, `FE-impl`, `ADMIN-impl` (FE/ADMIN `depends_on` contract).
-3. Migration DB và thư mục dùng chung (`shared_paths`) có owner rõ. Không cho hai task cùng ghi một lúc.
-4. Mọi acceptance criterion phải kiểm chứng được bằng test hoặc thao tác cụ thể.
-5. `test_plan` nêu test cần thêm hoặc chạy.
+3. **Giao diện: thiết kế trước, ghép trang sau.** Task `role: "designer"` (tokens, component nền, 1–2 trang mẫu dữ liệu giả, `docs/project/ui-guide.md`, ảnh chụp trong `docs/project/ui-preview/`) đi trước; các task trang/màn hình `depends_on` nó và cấm sửa thư mục nền (`forbidden_paths`). Chủ dự án duyệt giao diện bằng mắt trước khi merge (cổng `owner_approval`), vì sửa lúc này rẻ hơn nhiều so với sau khi nhiều trang đã viết. Nên có ảnh tham khảo/Figma và UI kit đã chọn.
+4. Mỗi task có `risk` (low/medium/high/critical). High/critical dùng Reviewer mạnh hơn theo `team.reviewer_by_risk`. Task khó (nhiều module, transaction, logic nghiệp vụ phức tạp) gán `model` Coder mạnh ngay trong task.
+5. Migration DB và thư mục dùng chung (`shared_paths`) có owner rõ. Không cho hai task cùng ghi một lúc.
+6. Mọi acceptance criterion phải kiểm chứng được bằng test hoặc thao tác cụ thể.
+7. `test_plan` nêu test cần thêm hoặc chạy.
 
 Kiểm tra: `python3 scripts/agent_team.py plan check docs/project/plan.json`
 - Lỗi (exit 1): vòng lặp dependency, `depends_on` không tồn tại, app không có trong profile, thiếu AC, path nằm ngoài app.

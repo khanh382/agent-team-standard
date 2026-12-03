@@ -1,12 +1,12 @@
 # Task {{task_id}} — {{title}}
 
-Role: coder
+Role: {{role}}
 Task ID: {{task_id}}
 App: {{app}} (`{{app_path}}`)
 Branch: `{{branch}}` (base: `{{base}}`)
 Priority: {{priority}}
 
-Đọc trước: `AGENTS.md`, `.agent-team/prompts/coder.md`, `{{app_guide}}`
+Đọc trước: `AGENTS.md`, `{{role_prompt}}`, `{{app_guide}}`
 
 ## Mục tiêu
 {{objective}}

@@ -48,7 +48,7 @@ Nhóm tối đa khoảng 4 worker mỗi đợt, rồi **kết thúc lượt** v�
 - Ổn thì `task submit <ID> --sha <head_sha>`.
 
 ## Bước 4 — Review độc lập
-1. `task brief <ID> --role reviewer --write` → tạo worktree review từ `origin/<task_branch>` → dispatch Reviewer (agent/model **khác** Coder, theo profile).
+1. `task brief <ID> --role reviewer --write` → tạo worktree review từ `origin/<task_branch>` → dispatch Reviewer. Agent/model do brief chỉ định: mặc định `team.roles.reviewer`, nâng lên theo `risk` của task (`team.reviewer_by_risk`), và luôn **khác Coder** theo profile. Dùng đúng model brief ghi; `task review` từ chối reviewer thấp hơn mức risk yêu cầu.
 2. Khi Reviewer `worker_done`: đọc report, rồi
    ```bash
    python3 scripts/agent_team.py task review <ID> --verdict pass|changes --sha <head_sha> \
@@ -61,6 +61,9 @@ Nhóm tối đa khoảng 4 worker mỗi đợt, rồi **kết thúc lượt** v�
 - `changes` → `task brief <ID> --role fix --write` (gồm các finding) → `orca orchestration send --to dispatch:<coder_dispatch> --body-file <brief>`. Khi Coder `worker_done` thì `task submit` lại và quay về Bước 4.
 - Quá `max_review_rounds` thì CLI tự chuyển **BLOCKED**. Leader báo chủ dự án kèm tóm tắt các vòng review và đề xuất (tách task, đổi model, đổi phương án).
 
+## Bước 5b — Cổng chủ dự án duyệt (task có `owner_approval`, mặc định với designer)
+Sau review pass, **chưa merge**. Đưa chủ dự án xem kết quả (ảnh trong `docs/project/ui-preview/`, hoặc bản preview chạy local), chờ họ đồng ý, rồi `task approve <ID> --note "<họ nói gì>"`. `task merged` từ chối nếu thiếu duyệt hoặc nếu có commit mới sau khi duyệt. Muốn sửa: gửi yêu cầu cho đúng Designer như vòng sửa và review lại.
+
 ## Bước 6 — PR và merge
 Xem `03-pr-and-merge.md`.
 
@@ -70,6 +73,9 @@ Xem `03-pr-and-merge.md`.
 - Task đang chạy mà phụ thuộc gián tiếp vào phần vừa merge: gửi Coder lệnh `git merge origin/dev` khi cần.
 - Dọn worktree của task theo `runtime/orca.md` §7.
 - `task set <ID> --status DONE` khi không còn việc hậu kiểm (smoke test trên dev hay staging nếu dự án có).
+
+## Đo hiệu quả từng model
+`python3 scripts/agent_team.py report --by-model` cho biết mỗi model Coder: số task, tỷ lệ qua review ngay vòng 1, số vòng review trung bình, conflict. Dùng số này (kèm chi phí lấy từ Orca/provider nếu có) để chỉnh model ở các task sau; framework không tự thu thập token/chi phí.
 
 ## Song song mặc định: 3 Coder (backend / frontend / admin)
 Profile mặc định có 3 app, mỗi app một Coder. Đổi số lượng qua `team.max_parallel_coders` và `apps`. Cùng một app có thể chạy hai task song song nếu `paths` tách biệt và `max_parallel_coders` cho phép.

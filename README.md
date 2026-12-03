@@ -51,11 +51,13 @@ Nâng cấp framework cho dự án đã cài: `init --target … --apply --upgra
 |---|---|
 | Thêm, bớt app (mobile, worker, landing…), đường dẫn, lệnh lint/test/build | `profile.json → apps` |
 | Số Coder song song | `profile.json → team.max_parallel_coders` |
-| Agent/model cho Leader, Coder (theo từng app), Reviewer | `profile.json → team.roles`, `team.coder_overrides` (model ID thật lấy từ `opencode models` / `orca agent installed`) |
+| Agent/model cho Leader (kiến trúc và điều phối), Designer, Coder (theo từng app), Reviewer (theo mức rủi ro) | `profile.json → team.roles`, `team.coder_overrides`, `team.reviewer_by_risk` (model ID thật lấy từ `opencode models` / `orca agent installed`) |
 | Reviewer phải khác Coder theo model hay agent | `team.reviewer_must_differ_from_coder` |
 | Thư mục dùng chung (packages/contracts) | `profile.json → shared_paths` |
 | Nhánh tích hợp, kiểu merge | `profile.json → git` |
 | Văn phong PR, brief, report | `.agent-team/templates/*.md` |
+| Giao diện: thiết kế trước, ghép trang sau | task `role: "designer"` trong `plan.json` (chủ dự án duyệt bằng mắt trước khi merge: `task approve`) |
+| Mức rủi ro từng task / model Coder riêng cho task khó | `risk`, `agent`, `model` trong task của `plan.json` |
 | Số vòng review hoặc merge tối đa | `.agent-team/framework.json → limits` (hoặc `task set --max-review-rounds` cho từng task) |
 | Quy ước code của từng app | `docs/project/apps/<app>.md` (Coder đọc qua brief) |
 
@@ -70,7 +72,7 @@ opencode.json                      # quyền cho Coder OpenCode: chặn force-pu
 .agent-team/
   framework.json                   # core: profile ORCA_MANAGED, state machine task, giới hạn, quy tắc Git, file nào do framework quản lý
   project/profile.json             # ← PHẦN CỦA DỰ ÁN
-  prompts/                         # leader, coder, reviewer, bug-analyzer
+  prompts/                         # leader, designer, coder, reviewer, bug-analyzer
   workflows/                       # 01 discovery+plan, 02 vòng thực thi, 03 PR+merge, bug-fix, recovery
   policies/                        # git (ma trận quyền, phân loại conflict), safety (duyệt, secret, Superpowers)
   runtime/orca.md                  # lệnh Orca 1.4.283 đã đối chiếu
@@ -78,7 +80,7 @@ opencode.json                      # quyền cho Coder OpenCode: chặn force-pu
   state/                           # sổ task của Leader (gitignored, tự tạo)
 docs/project/                      # ← tài liệu dự án: requirements, architecture, database, plan.json, ADR
 scripts/agent_team.py              # CLI (Python 3.9+, chỉ thư viện chuẩn)
-tests/                             # 25 test
+tests/                             # 32 test
 ```
 
 ## 5. CLI cho Leader
@@ -96,7 +98,9 @@ task pr ID --url U --number N                → PR_OPEN
 task conflict ID --note "..."                → MERGE_CONFLICT
 task merged ID --sha SHA                     → MERGED
 task block | set ID --status S --reason "..."
+task approve ID --note "..."                → ghi chủ dự án đã duyệt (task designer/owner_approval)
 pr-body ID --write
+report --by-model                           → tỷ lệ qua review vòng 1, số vòng review TB theo model
 init --target DIR [--apply] [--upgrade] | hooks install
 ```
 
@@ -104,7 +108,8 @@ CLI từ chối các bước sai quy trình:
 - Dispatch task khi dependency chưa merge, khi chồng path với task đang chạy, hoặc khi vượt số Coder.
 - Review sai head SHA, hoặc Reviewer trùng model với Coder.
 - `pass` khi tests fail hoặc report còn finding BLOCKER/MAJOR.
-- Mở PR hoặc ghi merge khi chưa có review pass đúng SHA.
+- Mở PR hoặc ghi merge khi chưa có review pass đúng SHA, hoặc (task giao diện) khi chủ dự án chưa duyệt đúng SHA đó.
+- Reviewer thấp hơn mức `risk` của task.
 - Vượt giới hạn vòng review hoặc conflict thì task tự chuyển BLOCKED và chờ bạn quyết định.
 
 Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`.
@@ -113,7 +118,7 @@ Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`
 
 | Cơ chế | Trạng thái |
 |---|---|
-| Kiểm tra quy trình của CLI (SHA, độc lập, giới hạn, phụ thuộc) | **Đã kiểm thử** (25 test) |
+| Kiểm tra quy trình của CLI (SHA, độc lập, giới hạn, phụ thuộc) | **Đã kiểm thử** (32 test) |
 | Hook `pre-push` (push dev/main, force-push, xóa branch) | **Đã kiểm thử**. Client-side, `--no-verify` vượt được |
 | `opencode.json` deny rules | OpenCode 2.4.3 **load đúng** (`opencode debug agents`). Chặn theo pattern lệnh nên chưa kín mọi cách viết |
 | `.claude/settings.json` deny rules | Đã cấu hình, chặn theo prefix lệnh |
@@ -125,4 +130,4 @@ Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`
 - **Bỏ** những gì không phục vụ luồng này: state PostgreSQL và control-plane blueprint (Orca giữ trạng thái worker, CLI giữ sổ task); 6 file config rời (gộp vào `framework.json` + `profile.json`); các role cứng `coder-api/web/admin`, `qa-validator`, `release-manager`, `bug-manager`; `.opencode/agents` dạng subagent (Orca mở OpenCode ở agent chính nên các file đó không có tác dụng; thay bằng `opencode.json`); `.cursor`; workflow release lên `main` (ngoài phạm vi).
 - **Thêm**: Leader là coordinator duy nhất của Orca Run; profile dự án; plan có DAG và kiểm tra chồng path; review độc lập trên worktree riêng; vòng sửa có giới hạn; PR do Leader tạo và merge, kèm mô tả như người viết; quy trình xử lý merge conflict; bootstrap và upgrade an toàn; doctor; hook chặn push.
 
-`AGENT_MODEL_ALLOCATION_GUIDE.md` là tài liệu gợi ý model, nằm ngoài core. Leader chỉ dùng nó để tham khảo khi đề xuất model.
+`AGENT_MODEL_ALLOCATION_GUIDE.md` (v3) là tài liệu gợi ý model, nằm ngoài core: cách chọn model theo task, Leader đổi model theo giai đoạn, frontend thiết kế-trước, pilot và đo. Giá và model ID trong đó chưa được kiểm chứng lại; Leader chỉ dùng để đề xuất cho bạn duyệt.

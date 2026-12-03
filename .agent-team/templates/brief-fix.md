@@ -1,6 +1,6 @@
 # Sửa theo review — {{task_id}} (vòng {{round}})
 
-Role: coder
+Role: {{role}}
 Task ID: {{task_id}}
 Branch: `{{branch}}`
 
