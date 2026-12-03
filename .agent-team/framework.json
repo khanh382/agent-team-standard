@@ -1,0 +1,71 @@
+{
+  "framework": "agent-team-standard",
+  "version": "2.0.0",
+  "operating_profile": "ORCA_MANAGED",
+  "operating_profile_rules": {
+    "orchestrator": "orca",
+    "run_coordinator_role": "leader",
+    "exactly_one_coordinator_per_run": true,
+    "forbidden_competing_orchestrators": [
+      "orca claude-teams",
+      "Claude Code Agent Teams",
+      "OpenCode subagents for code-writing work",
+      "Superpowers parallel/subagent orchestration skills"
+    ]
+  },
+  "task_lifecycle": {
+    "initial": "DRAFT",
+    "terminal": ["DONE", "CANCELLED"],
+    "transitions": {
+      "DRAFT": ["READY", "BLOCKED", "CANCELLED"],
+      "READY": ["IN_PROGRESS", "BLOCKED", "CANCELLED", "DRAFT"],
+      "IN_PROGRESS": ["REVIEW", "BLOCKED", "FAILED", "CANCELLED"],
+      "REVIEW": ["APPROVED", "CHANGES_REQUESTED", "BLOCKED"],
+      "CHANGES_REQUESTED": ["IN_PROGRESS", "BLOCKED", "CANCELLED"],
+      "APPROVED": ["PR_OPEN", "IN_PROGRESS"],
+      "PR_OPEN": ["MERGED", "MERGE_CONFLICT", "REVIEW", "IN_PROGRESS", "BLOCKED"],
+      "MERGE_CONFLICT": ["IN_PROGRESS", "BLOCKED", "CANCELLED"],
+      "MERGED": ["DONE", "IN_PROGRESS"],
+      "BLOCKED": ["DRAFT", "READY", "IN_PROGRESS", "CANCELLED"],
+      "FAILED": ["READY", "BLOCKED", "CANCELLED"],
+      "DONE": [],
+      "CANCELLED": []
+    },
+    "dependency_satisfied_states": ["MERGED", "DONE"]
+  },
+  "limits": {
+    "max_review_rounds": 3,
+    "max_merge_conflict_rounds": 2,
+    "max_failed_dispatch_retries": 2,
+    "on_limit_exceeded": "BLOCKED + escalate to Project Owner"
+  },
+  "git_defaults": {
+    "integration_branch": "dev",
+    "protected_branches": ["dev", "main", "master"],
+    "task_branch_pattern": "task/{task_id}-{slug}",
+    "review_branch_pattern": "review/{task_id}-r{round}",
+    "commit_message_pattern": "{type}({app}): {summary} [{task_id}]",
+    "merge_method": "squash"
+  },
+  "managed_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".agent-team/framework.json",
+    ".agent-team/prompts",
+    ".agent-team/workflows",
+    ".agent-team/policies",
+    ".agent-team/templates",
+    ".agent-team/schemas",
+    ".agent-team/hooks",
+    ".agent-team/runtime",
+    ".claude/agents",
+    ".claude/settings.json",
+    "opencode.json",
+    "scripts/agent_team.py"
+  ],
+  "project_owned_paths": [
+    ".agent-team/project",
+    ".agent-team/state",
+    "docs/project"
+  ]
+}

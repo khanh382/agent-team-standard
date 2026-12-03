@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Agent Team pre-push guard (client-side, PARTIAL enforcement).
+
+Blocks: pushes to protected branches, branch deletion, and non-fast-forward (force) pushes.
+Bootstrap exception (owner-approved only, e.g. creating `dev` the first time):
+    AGENT_TEAM_ALLOW_PROTECTED_PUSH=1 git push origin main:dev
+Install with: python3 scripts/agent_team.py hooks install
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ZERO = "0" * 40
+
+
+def repo_root() -> Path:
+    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return Path(out.stdout.strip() or ".")
+
+
+def protected_branches(root: Path) -> set:
+    names = {"dev", "main", "master"}
+    for rel, keys in ((".agent-team/framework.json", ("git_defaults", "protected_branches")),):
+        try:
+            data = json.loads((root / rel).read_text(encoding="utf-8"))
+            names.update(data[keys[0]][keys[1]])
+        except Exception:
+            pass
+    try:
+        prof = json.loads((root / ".agent-team/project/profile.json").read_text(encoding="utf-8"))
+        names.add(prof["git"]["integration_branch"])
+    except Exception:
+        pass
+    return names
+
+
+def is_ancestor(old: str, new: str) -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", old, new], capture_output=True).returncode == 0
+
+
+def main() -> int:
+    root = repo_root()
+    protected = protected_branches(root)
+    allow_protected = os.environ.get("AGENT_TEAM_ALLOW_PROTECTED_PUSH") == "1"
+    errors = []
+    for line in sys.stdin:
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        local_ref, local_sha, remote_ref, remote_sha = parts
+        branch = remote_ref[len("refs/heads/"):] if remote_ref.startswith("refs/heads/") else remote_ref
+        if local_sha == ZERO:
+            errors.append(f"xóa branch '{branch}' trên remote bị chặn")
+            continue
+        if branch in protected and not allow_protected:
+            errors.append(f"push trực tiếp lên branch protected '{branch}' bị chặn — tích hợp qua PR do Leader merge")
+            continue
+        if remote_sha != ZERO:
+            known = subprocess.run(["git", "cat-file", "-e", remote_sha], capture_output=True).returncode == 0
+            if not known:
+                errors.append(f"không xác minh được fast-forward cho '{branch}' (chạy `git fetch` trước)")
+            elif not is_ancestor(remote_sha, local_sha):
+                errors.append(f"force-push / rewrite history lên '{branch}' bị chặn")
+    if errors:
+        sys.stderr.write("[agent-team pre-push] PUSH BỊ CHẶN:\n" + "".join(f"  - {e}\n" for e in errors))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

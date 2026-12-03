@@ -1,166 +1,128 @@
-# AGENT TEAM STANDARD — Starter Architecture v1.0.0
+# Agent Team Standard v2 — bộ khung cho luồng Leader → Orca → Agent Team
 
-Bộ khung mặc định cho hệ thống Agent Team phát triển phần mềm, được thiết kế quanh mô hình:
+Bộ khung vận hành để **một Leader (Claude Code chạy trong Orca)** nhận yêu cầu của bạn, chốt kiến trúc, lập kế hoạch rồi **điều phối nhiều Coder song song trên Orca**. Mỗi task đi qua review độc lập, PR rõ ràng, và được merge vào `dev`.
 
-- **Orca**: workspace, worktree, session và lớp điều phối worker (khi runtime hỗ trợ).
-- **Claude Code**: Technical Leader / Planner / người giữ định hướng kiến trúc.
-- **OpenCode**: môi trường chạy các Coder Worker và Reviewer.
-- **DeepSeek Flash**: model Coder mặc định theo lựa chọn của người vận hành.
-- **GPT-6 Astra**: model Reviewer độc lập theo lựa chọn của người vận hành.
-- **QA**: công cụ kiểm thử tự động của dự án (ví dụ Playwright, test runner, lint, typecheck, build).
-- **Human Owner**: phê duyệt các quyết định có rủi ro và nghiệm thu cuối.
+- Core dùng chung cho mọi dự án: quy trình, vai trò, trạng thái task, quy tắc Git.
+- Phần riêng của từng dự án nằm trong `.agent-team/project/profile.json` và `docs/project/`: app, lệnh test, model, số Coder.
+- Mặc định có **3 Coder song song: backend / frontend / admin**. Muốn đổi thì sửa profile, không sửa core.
 
-> Đây là **bộ khung kiến trúc và quy trình**, không phải một dịch vụ orchestration chạy nền đã được cài sẵn. Nó cung cấp vai trò, prompt, workflow, policy, schema lưu trạng thái, mẫu báo cáo và một CLI hỗ trợ tạo/kiểm tra metadata. Kết nối thực tế giữa Orca, Claude Code, OpenCode, model provider và CI cần được cấu hình/kiểm thử trong môi trường sử dụng.
+## 1. Luồng làm việc
 
-## 1. Nguyên tắc cốt lõi
+| Bước | Bạn làm | Leader / framework làm |
+|---|---|---|
+| **B1** | Mở **Orca Desktop** | — |
+| **B2** | Mở Claude Code trong Orca, gửi `.docx` / `.pdf` / `.dbml` hoặc mô tả hệ thống | Leader chạy `doctor`, đọc tài liệu, ghi `docs/project/` (yêu cầu / giả định / câu hỏi mở), hỏi lại tới khi thống nhất → cập nhật `profile.json`, ADR (`workflows/01`) |
+| **B3** | Duyệt kiến trúc và kế hoạch | Leader viết `docs/project/plan.json` (milestone, task, phụ thuộc, AC, test), chạy `plan check`, trình bày các đợt chạy song song và model cho từng vai trò |
+| **B4** | Ra lệnh **"triển khai"** | `plan import` → tạo **Orca Run** → mỗi task một **worktree + branch** riêng → mở Coder (agent/model đã duyệt) → Reviewer độc lập trên worktree review riêng → sửa theo review (tối đa 3 vòng) → **PR vào `dev`** với mô tả rõ ràng → merge. Merge lỗi: Reviewer phân tích → Coder sửa → review lại → Leader merge lại (`workflows/02`, `03`) |
+| Sau đó | Xem sản phẩm trên dev/staging, gửi feedback | Feedback thành task hoặc bug mới (`workflows/bug-fix.md`) |
 
-1. **State ngoài context**: task, bug, dispatch, checkpoint và quyết định phải được lưu bền vững; không lấy lịch sử chat làm nguồn trạng thái duy nhất.
-2. **Single task owner**: mỗi task có một Worker chịu trách nhiệm chính. Các Agent khác review hoặc hỗ trợ theo phạm vi rõ ràng.
-3. **Worktree isolation**: mặc định mỗi Worker sửa code trong worktree/branch riêng. Không để hai Worker cùng ghi vào một tập file.
-4. **Contract first**: API contract, database contract và shared types phải được thống nhất trước khi chia việc song song.
-5. **Independent review**: Reviewer không phải người viết phần code đang review; Reviewer mặc định chỉ đọc.
-6. **QA evidence**: không đóng task/bug chỉ vì Coder nói đã xong. Phải có bằng chứng kiểm thử phù hợp.
-7. **Context lifecycle**: checkpoint trước khi context cạn; rotation ở điểm an toàn; Agent mới phải xác minh repo state trước khi tiếp tục.
-8. **Bounded autonomy**: retry, số Worker đồng thời, chi phí, quyền truy cập và hành động nguy hiểm đều có giới hạn.
-9. **No silent architecture drift**: thay đổi quy tắc kiến trúc hoặc contract đã duyệt cần ADR/decision gate.
-10. **Human approval**: production deploy, destructive migration, xử lý dữ liệu thật, thay đổi bảo mật/secret và quyết định có tác động lớn cần người phụ trách duyệt.
-
-## 2. Cấu trúc thư mục
+Trên Orca Desktop bạn thấy từng worktree (`task/T-0001-…`, `review/T-0001-r1`), agent và model đang chạy. Leader được Orca đánh thức mỗi khi worker xong việc hoặc có câu hỏi, không chạy polling.
 
 ```text
-.
-├── AGENTS.md                         # Quy tắc chung cho coding agents
-├── CLAUDE.md                         # Chỉ dẫn ngắn cho Claude Code
-├── .agent-team/
-│   ├── config/                       # Cấu hình team, routing, context, QA, retry
-│   ├── schemas/                      # JSON Schema cho task/bug/checkpoint/decision
-│   ├── prompts/                      # Prompt chuẩn theo vai trò
-│   ├── workflows/                    # Quy trình feature, bug, context, release
-│   ├── policies/                     # Git, concurrency, security, memory
-│   ├── templates/                    # Mẫu task, bug, handoff, QA, ADR
-│   ├── storage/                      # SQL schema cho state store PostgreSQL
-│   └── state/                        # Metadata cục bộ (không chứa source code)
-├── .claude/agents/                   # Subagents cho Claude Code
-├── .opencode/agents/                 # Subagents cho OpenCode
-├── .cursor/rules/                    # Rule tương thích Cursor (tùy chọn)
-├── adapters/orca/                    # Runbook tích hợp Orca
-├── scripts/agent_team.py             # CLI trợ giúp metadata/checkpoint/validation
-└── tests/                             # Test cho CLI trợ giúp
+Bạn ──► Leader (Claude Code) ──plan──► Orca Run ──► Coder backend │ Coder frontend │ Coder admin   (worktree riêng)
+             ▲                                         │ worker_done
+             │                                         ▼
+             └── report / quyết định ◄── Leader ◄── Reviewer (worktree review, model khác) ──► fix loop
+                                           │
+                                           └──► PR → GitHub checks → merge vào dev → mở các task phụ thuộc
 ```
 
-## 3. Vai trò và routing mặc định
-
-| Vai trò | Runtime | Trách nhiệm |
-|---|---|---|
-| Technical Leader | Claude Code | Hiểu mục tiêu, kiến trúc, chia task, quyết định tích hợp |
-| Planner / Architect | Claude Code hoặc subagent | Thiết kế, dependency graph, ADR, contract |
-| API Coder | OpenCode | Backend/API/database theo task scope |
-| Web Coder | OpenCode | Frontend người dùng |
-| Admin Coder | OpenCode | Frontend quản trị |
-| General Coder | OpenCode | Task độc lập không thuộc các miền trên |
-| Bug Manager / Analyzer | Claude Code | Tiếp nhận, phân loại, phân tích và lập kế hoạch sửa lỗi |
-| Reviewer | OpenCode + model độc lập | Review diff, rủi ro, regression; không tự sửa phần được review |
-| QA Validator | QA runner + Agent hỗ trợ | Chạy test và cung cấp evidence |
-| Recovery Agent | Claude Code hoặc OpenCode | Đọc checkpoint, xác minh state, tiếp quản task |
-
-Tên model cụ thể không được hardcode. Cấu hình provider/model trong công cụ tương ứng và chỉ đưa model ID đã xác minh vào lệnh chạy Worker.
-
-## 4. Bắt đầu nhanh
-
-### Bước 1 — Giải nén bộ khung vào repository
-
-Sao chép các file/thư mục trong ZIP vào **root của repository dự án**. Bộ khung không tạo sẵn `apps/api`, `apps/web` hay `apps/admin`; các thư mục sản phẩm phụ thuộc dự án cụ thể.
-
-Nếu repository đã có `AGENTS.md`, `CLAUDE.md`, `.claude`, `.opencode` hoặc `.cursor`, hãy merge nội dung, không ghi đè mù quáng.
-
-### Bước 2 — Kiểm tra bộ khung
-
-Yêu cầu Python 3.9+ (chỉ dùng standard library):
+## 2. Cài vào một dự án (một lần)
 
 ```bash
-python3 scripts/agent_team.py validate
-python3 -m unittest discover -s tests -v
+# từ thư mục framework này
+python3 scripts/agent_team.py init --target /path/to/project            # xem trước (không ghi gì)
+python3 scripts/agent_team.py init --target /path/to/project --apply    # cài; file đã có sẵn sẽ được GIỮ NGUYÊN và báo xung đột
+cd /path/to/project
+python3 scripts/agent_team.py hooks install     # chặn push thẳng dev/main và force-push (mọi worktree)
+python3 scripts/agent_team.py doctor            # READY / WARNING / BLOCKED kèm cách sửa
 ```
 
-### Bước 3 — Khai báo model trong công cụ
+Chuẩn bị thêm (doctor sẽ nhắc):
+- **Orca**: bật Orchestration, thêm repo vào Orca, đăng nhập các agent (Claude Code, OpenCode…).
+- **GitHub**: `gh` CLI và `gh auth login` (Leader dùng để tạo và merge PR). Có nhánh `dev`. **Bật branch protection / ruleset cho `dev`**: bắt buộc PR, cấm force-push, bắt buộc status checks. Đây là lớp chặn thật sự duy nhất.
+- `pandoc` (đọc .docx), `pdftotext` (đọc .pdf).
 
-- Trong OpenCode: kiểm tra provider và model bằng giao diện/CLI phiên bản đang cài; chọn model Coder cho Worker và model độc lập cho Reviewer.
-- Trong Claude Code: đăng nhập và xác nhận quyền sử dụng model được chọn.
-- Trong Orca: xác nhận agent runtime tương ứng có sẵn trên máy/host chạy Worker.
-- Không copy model ID ví dụ từ tài liệu khác nếu chưa xuất hiện trong danh sách model của chính môi trường đó.
+Nâng cấp framework cho dự án đã cài: `init --target … --apply --upgrade`. File framework bị sửa sẽ được backup vào `.agent-team/backups/`; `profile.json` và `docs/project/` không bao giờ bị ghi đè.
 
-### Bước 4 — Kiểm tra Orca trước khi chạy orchestration
+## 3. Tùy biến theo dự án (không sửa core)
 
-Tham khảo `adapters/orca/ORCHESTRATION_RUNBOOK.md`. Tài liệu Orca hiện đánh dấu orchestration là **Experimental**. Hãy chạy `orca status --json` và đọc skill hiện hành trước khi dùng lệnh orchestration. Lệnh và flags có thể thay đổi theo phiên bản.
+| Muốn đổi | Sửa ở đâu |
+|---|---|
+| Thêm, bớt app (mobile, worker, landing…), đường dẫn, lệnh lint/test/build | `profile.json → apps` |
+| Số Coder song song | `profile.json → team.max_parallel_coders` |
+| Agent/model cho Leader, Coder (theo từng app), Reviewer | `profile.json → team.roles`, `team.coder_overrides` (model ID thật lấy từ `opencode models` / `orca agent installed`) |
+| Reviewer phải khác Coder theo model hay agent | `team.reviewer_must_differ_from_coder` |
+| Thư mục dùng chung (packages/contracts) | `profile.json → shared_paths` |
+| Nhánh tích hợp, kiểu merge | `profile.json → git` |
+| Văn phong PR, brief, report | `.agent-team/templates/*.md` |
+| Số vòng review hoặc merge tối đa | `.agent-team/framework.json → limits` (hoặc `task set --max-review-rounds` cho từng task) |
+| Quy ước code của từng app | `docs/project/apps/<app>.md` (Coder đọc qua brief) |
 
-### Bước 5 — Bắt đầu với 2 Worker
+Dự án lớn: chia nhiều milestone trong `plan.json`, cho mỗi app nhiều task song song khi `paths` tách biệt, và tăng `max_parallel_coders` dần dựa trên tỷ lệ review fail và conflict thực tế.
 
-Mặc định `max_concurrent_workers = 2`. Chỉ tăng dần lên 3–4 khi đã chứng minh task được tách biệt, contract ổn định, reviewer/QA hoạt động và không có xung đột worktree.
+## 4. Cấu trúc
 
-### Bước 6 — Tạo task hoặc bug
-
-```bash
-python3 scripts/agent_team.py new-task --title "Implement account profile endpoint" --type feature --priority high --module api
-python3 scripts/agent_team.py new-bug --title "Login does not redirect" --severity S1 --module web --expected "Redirect to dashboard" --actual "Stays on login page"
-python3 scripts/agent_team.py board
+```text
+AGENTS.md / CLAUDE.md              # entry: ai là Leader, ai là Worker, quy tắc chung
+opencode.json                      # quyền cho Coder OpenCode: chặn force-push, push dev/main, gh pr merge, subagent, skill điều phối
+.claude/settings.json, agents/     # chặn lệnh nguy hiểm cho phiên Claude; subagent CHỈ ĐỌC: doc-analyst, bug-analyzer
+.agent-team/
+  framework.json                   # core: profile ORCA_MANAGED, state machine task, giới hạn, quy tắc Git, file nào do framework quản lý
+  project/profile.json             # ← PHẦN CỦA DỰ ÁN
+  prompts/                         # leader, coder, reviewer, bug-analyzer
+  workflows/                       # 01 discovery+plan, 02 vòng thực thi, 03 PR+merge, bug-fix, recovery
+  policies/                        # git (ma trận quyền, phân loại conflict), safety (duyệt, secret, Superpowers)
+  runtime/orca.md                  # lệnh Orca 1.4.283 đã đối chiếu
+  schemas/ templates/ hooks/
+  state/                           # sổ task của Leader (gitignored, tự tạo)
+docs/project/                      # ← tài liệu dự án: requirements, architecture, database, plan.json, ADR
+scripts/agent_team.py              # CLI (Python 3.9+, chỉ thư viện chuẩn)
+tests/                             # 25 test
 ```
 
-Các file được tạo trong `.agent-team/state/`. Không đưa secret, token, mật khẩu hoặc dữ liệu cá nhân thật vào metadata.
+## 5. CLI cho Leader
 
-## 5. Context policy — điểm cần nhớ
+```text
+doctor | validate | report
+plan check FILE | plan import FILE
+run set --run-id ID
+task ready | list | show ID
+task brief ID --role coder|reviewer|fix|conflict|bug-analyzer --write
+task start ID --dispatch D --orca-task O     → IN_PROGRESS
+task submit ID --sha SHA                     → REVIEW
+task review ID --verdict pass|changes --sha SHA --tests pass|fail --report FILE --reviewer-model M
+task pr ID --url U --number N                → PR_OPEN
+task conflict ID --note "..."                → MERGE_CONFLICT
+task merged ID --sha SHA                     → MERGED
+task block | set ID --status S --reason "..."
+pr-body ID --write
+init --target DIR [--apply] [--upgrade] | hooks install
+```
 
-Các ngưỡng ban đầu trong `config/context-policy.json` là ngưỡng vận hành đề xuất, **không phải số đo chính xác cho mọi model/tool**:
+CLI từ chối các bước sai quy trình:
+- Dispatch task khi dependency chưa merge, khi chồng path với task đang chạy, hoặc khi vượt số Coder.
+- Review sai head SHA, hoặc Reviewer trùng model với Coder.
+- `pass` khi tests fail hoặc report còn finding BLOCKER/MAJOR.
+- Mở PR hoặc ghi merge khi chưa có review pass đúng SHA.
+- Vượt giới hạn vòng review hoặc conflict thì task tự chuyển BLOCKED và chờ bạn quyết định.
 
-- 60%: monitor và đồng bộ trạng thái.
-- 75%: tạo checkpoint đầy đủ.
-- 85%: dừng nhận task mới, chuẩn bị rotation ở điểm an toàn.
-- 90%: trạng thái khẩn cấp; bảo toàn công việc trước.
+Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`.
 
-Chỉ dùng phần trăm nếu runtime cung cấp usage/token window đáng tin cậy. Nếu không có telemetry, dùng step-count/ước lượng thận trọng và checkpoint định kỳ; không giả vờ có số phần trăm chính xác. Không rotation giữa lệnh ghi file, migration hoặc thao tác không thể khôi phục.
+## 6. Cái gì thật sự được chặn
 
-## 6. Luồng sửa bug
+| Cơ chế | Trạng thái |
+|---|---|
+| Kiểm tra quy trình của CLI (SHA, độc lập, giới hạn, phụ thuộc) | **Đã kiểm thử** (25 test) |
+| Hook `pre-push` (push dev/main, force-push, xóa branch) | **Đã kiểm thử**. Client-side, `--no-verify` vượt được |
+| `opencode.json` deny rules | OpenCode 2.4.3 **load đúng** (`opencode debug agents`). Chặn theo pattern lệnh nên chưa kín mọi cách viết |
+| `.claude/settings.json` deny rules | Đã cấu hình, chặn theo prefix lệnh |
+| GitHub branch protection cho `dev` | **Bạn cần tự bật.** Chưa bật thì chưa thể nói là "đã enforce" |
+| Luồng Orca thật (worktree, worker-start, send) | Cú pháp đã đối chiếu với `--help` của Orca 1.4.283; **chưa chạy thử trọn vòng** trên một dự án thật |
 
-1. Bug Intake nhận mô tả, bước tái hiện, expected/actual, ảnh/log và môi trường.
-2. Bug Manager deduplicate, phân severity, gắn module và kiểm tra thông tin còn thiếu.
-3. Bug Analyzer tìm nguyên nhân có bằng chứng, không đoán rồi sửa ngay.
-4. Task Scheduler tạo task có scope, acceptance criteria, dependency và giới hạn retry.
-5. Coder sửa trong worktree riêng.
-6. Reviewer kiểm tra diff và regression risk.
-7. QA chạy test tái hiện bug + regression liên quan.
-8. Chỉ chuyển `RESOLVED` khi có evidence. Nếu fail: `REOPENED`/`IN_PROGRESS`, có lý do và giới hạn retry.
+## 7. So với v1
 
-Chi tiết: `.agent-team/workflows/bug-fix.md`.
+- **Bỏ** những gì không phục vụ luồng này: state PostgreSQL và control-plane blueprint (Orca giữ trạng thái worker, CLI giữ sổ task); 6 file config rời (gộp vào `framework.json` + `profile.json`); các role cứng `coder-api/web/admin`, `qa-validator`, `release-manager`, `bug-manager`; `.opencode/agents` dạng subagent (Orca mở OpenCode ở agent chính nên các file đó không có tác dụng; thay bằng `opencode.json`); `.cursor`; workflow release lên `main` (ngoài phạm vi).
+- **Thêm**: Leader là coordinator duy nhất của Orca Run; profile dự án; plan có DAG và kiểm tra chồng path; review độc lập trên worktree riêng; vòng sửa có giới hạn; PR do Leader tạo và merge, kèm mô tả như người viết; quy trình xử lý merge conflict; bootstrap và upgrade an toàn; doctor; hook chặn push.
 
-## 7. Lưu trữ state
-
-- Starter có file-based metadata để bắt đầu và demo quy trình.
-- Với môi trường nhiều Agent/worker hoặc chạy lâu dài, dùng PostgreSQL làm nguồn trạng thái chính, theo schema trong `storage/postgres-schema.sql`.
-- Git là nguồn sự thật cho code/commit; state store là nguồn sự thật cho ownership, task status, dispatch, checkpoint, QA và audit.
-- Không lưu API keys, passwords, access tokens hoặc secret trong Git, prompt, bug report, checkpoint hay log.
-
-## 8. Những gì bộ khung chưa tự động làm
-
-- Không tự tạo provider API key hoặc đăng nhập vào tài khoản model.
-- Không tự cài/khởi chạy Orca, Claude Code, OpenCode, PostgreSQL, Redis, Playwright hay CI.
-- Không tự khởi tạo một dịch vụ scheduler chạy nền; muốn tự động hoàn toàn cần triển khai control-plane/service và adapter gọi runtime tương ứng.
-- Không giả định tính năng Orca Experimental luôn bật hoặc flags giống nhau ở mọi phiên bản.
-- Không tự động merge/deploy production hoặc chạy destructive migration.
-
-## 9. Tài liệu nên đọc theo thứ tự
-
-1. `AGENTS.md`
-2. `.agent-team/workflows/00-operating-model.md`
-3. `.agent-team/config/team.json`
-4. `.agent-team/policies/concurrency.md`
-5. `.agent-team/workflows/bug-fix.md`
-6. `.agent-team/workflows/context-lifecycle.md`
-7. `adapters/orca/ORCHESTRATION_RUNBOOK.md`
-
-## 10. Tài liệu tham khảo chính thức
-
-- Orca Orchestration: https://orca.dev/docs/cli/orchestration
-- OpenCode Agents: https://opencode.ai/docs/agents
-- OpenCode Instructions / AGENTS.md: https://opencode.ai/docs/instructions
-- Claude Code subagents: https://docs.anthropic.com/en/docs/claude-code/sub-agents
-
-Kiểm tra lại tài liệu chính thức trước khi cập nhật adapter, vì CLI, schema và tính năng có thể thay đổi.
+`AGENT_MODEL_ALLOCATION_GUIDE.md` là tài liệu gợi ý model, nằm ngoài core. Leader chỉ dùng nó để tham khảo khi đề xuất model.

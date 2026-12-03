@@ -1,32 +1,15 @@
 # ADR-{{NUMBER}}: {{TITLE}}
 
-- Status: proposed / approved / rejected / superseded
-- Date:
-- Decision owner:
-- Related tasks:
+- Trạng thái: proposed | approved | superseded
+- Ngày:
+- Người duyệt:
 
-## Context
-What problem or constraint requires a decision?
+## Bối cảnh
 
-## Decision drivers
--
+## Các phương án
+1.
+2.
 
-## Considered options
-1. Option A — advantages / disadvantages
-2. Option B — advantages / disadvantages
+## Quyết định
 
-## Decision
-What is chosen and why?
-
-## Consequences
-- Positive:
-- Negative / trade-offs:
-- Migration / compatibility impact:
-
-## Verification and rollback
-- Tests:
-- Rollback/recovery:
-
-## Approval
-- Approver:
-- Date:
+## Hệ quả (tích cực / đánh đổi / migration)

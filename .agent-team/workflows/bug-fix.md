@@ -1,66 +1,19 @@
-# Bug Fix Orchestration Workflow
+# Bug và feedback của chủ dự án
 
-## 1. Intake
+Bug cũng là task (`type: "bug"`) và đi qua cùng vòng lặp 02/03. Không có lifecycle riêng.
 
-Capture: title, environment/build, route/page/API, user role, exact steps, expected, actual, frequency, timestamp/timezone, attachments, console/network/server logs and whether the issue is reproducible. Redact credentials and personal data.
+1. **Tiếp nhận** (Leader): ghi bước tái hiện, expected, actual, môi trường, ảnh hoặc log (đã che secret), app bị ảnh hưởng. Kiểm tra trùng với task hoặc bug đang mở.
+2. **Nguyên nhân rõ** → tạo task bug trong `plan.json`:
+   - `bug.steps_to_reproduce/expected/actual`.
+   - AC bắt buộc gồm "kịch bản gốc không còn lỗi" và "có test chống tái phát".
+   - Chạy `plan check` rồi `plan import`.
+3. **Nguyên nhân chưa rõ** → dispatch `bug-analyzer` (chỉ đọc) qua Orca với brief bug. Có kết quả thì tạo task fix như bước 2.
+4. **Mức độ:**
+   - S0: mất dữ liệu, bảo mật, sập. Báo chủ dự án ngay và ưu tiên `critical`.
+   - S1: chặn luồng chính.
+   - S2: suy giảm, có cách tránh.
+   - S3: nhỏ hoặc giao diện.
+5. **Review** phải xác nhận test tái hiện bug fail trước khi sửa và pass sau khi sửa (nếu khả thi).
+6. **Đóng:** chỉ khi MERGED và kịch bản gốc được kiểm tra lại trên `dev` (hoặc staging).
 
-## 2. Deduplicate and classify
-
-- Search active/resolved bugs for same symptom, route, stack trace or regression window.
-- Link duplicates rather than creating parallel fixes.
-- Severity: **S0** critical outage/security/data loss; **S1** core workflow blocked or widespread impact; **S2** important degraded function with workaround; **S3** minor UI/content/low-impact issue.
-- Priority is an execution order and may differ from severity; record both when needed.
-
-## 3. Reproduce and analyze
-
-- Reproduce on a safe environment with deterministic test data where possible.
-- Collect browser console, network response, server logs, request correlation ID, stack trace and recent commit window.
-- Trace the flow across UI → API → service/domain → database/queue/external provider as relevant.
-- Report observations separately from root-cause hypotheses and confidence.
-- If it cannot be reproduced, do not pretend it was. Create an investigation task or request missing evidence.
-
-## 4. Create fix task
-
-Required fields:
-- Linked bug ID and a single accountable owner.
-- Root-cause hypothesis with evidence.
-- Allowed and forbidden paths.
-- Dependencies and shared contract impact.
-- Acceptance criteria that directly test the original failure.
-- Targeted tests plus regression cases.
-- Retry budget and risk classification.
-
-## 5. Execute safely
-
-- Use isolated worktree per Worker.
-- Do not dispatch parallel writers to overlapping files.
-- Shared API/database changes require contract coordination.
-- For a high-risk fix, get human approval before destructive data operations or security boundary changes.
-
-## 6. Review
-
-Reviewer must check the diff, root cause alignment, failure paths, side effects, tests, contract compatibility and regression risk. Reviewer is not the author of the fix and does not edit the code in this review pass.
-
-## 7. QA verification
-
-Minimum for a reproducible bug:
-1. Run the original reproduction steps on the patched build.
-2. Confirm expected outcome.
-3. Run targeted automated test that prevents recurrence where feasible.
-4. Run related regression tests and relevant quality gates.
-5. Record environment, command/test case, result and artifacts.
-
-## 8. State transitions
-
-`REPORTED → DEDUPLICATING → ANALYZING → READY → IN_PROGRESS → REVIEW → VERIFYING → RESOLVED`
-
-Failure paths:
-- Review findings → `IN_PROGRESS` with findings linked to the same task/attempt.
-- QA failure → `REOPENED` or `IN_PROGRESS` with reproducible evidence.
-- Missing credential/approval/requirement → `BLOCKED`.
-- Retry budget exhausted → `BLOCKED` + escalation to Leader/Owner.
-- `WONT_FIX` requires reason and owner decision where impact is material.
-
-## 9. Closure rule
-
-A bug is resolved only if the original scenario passes, required regression checks pass, Reviewer has no blocking finding, and QA evidence is recorded. A code commit or Worker message alone is insufficient.
+Feedback UX/UI từ chủ dự án: ghi thành task `feature`/`chore` có AC rõ, không sửa tay trên `dev`.

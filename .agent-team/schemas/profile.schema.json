@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Agent Team Project Profile",
+  "type": "object",
+  "required": ["profile_version", "project", "git", "apps", "team", "quality_gates"],
+  "properties": {
+    "profile_version": {"type": "string"},
+    "project": {
+      "type": "object",
+      "required": ["name", "repository_mode"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "language": {"type": "string"},
+        "repository_mode": {"enum": ["MONOREPO", "SINGLE_APP", "MULTI_REPO"]}
+      }
+    },
+    "git": {
+      "type": "object",
+      "required": ["integration_branch"],
+      "properties": {
+        "integration_branch": {"type": "string", "minLength": 1},
+        "remote": {"type": "string"},
+        "merge_method": {"enum": ["squash", "merge", "rebase"]},
+        "delete_task_branch_after_merge": {"type": "boolean"}
+      }
+    },
+    "apps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "commands"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+          "path": {"type": "string", "minLength": 1},
+          "description": {"type": "string"},
+          "guide": {"type": "string"},
+          "commands": {"type": "object"}
+        }
+      }
+    },
+    "shared_paths": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {"path": {"type": "string"}, "owner": {"type": "string"}, "note": {"type": "string"}}
+      }
+    },
+    "team": {
+      "type": "object",
+      "required": ["max_parallel_coders", "roles"],
+      "properties": {
+        "max_parallel_coders": {"type": "integer", "minimum": 1},
+        "roles": {"type": "object"},
+        "coder_overrides": {"type": "object"},
+        "reviewer_must_differ_from_coder": {"enum": ["model", "agent", "none"]}
+      }
+    },
+    "quality_gates": {
+      "type": "object",
+      "properties": {
+        "required_commands": {"type": "array", "items": {"type": "string"}},
+        "skip_empty_commands": {"type": "boolean"},
+        "require_github_checks_green": {"type": "boolean"}
+      }
+    }
+  }
+}

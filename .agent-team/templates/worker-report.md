@@ -1,27 +1,22 @@
-# Worker Completion Report
+# Worker report — {{TASK_ID}}
 
-- Task ID:
-- Dispatch ID (if applicable):
-- Outcome: succeeded / failed / blocked
-- Runtime / effective model:
-- Worktree / branch:
+- Role: coder | reviewer | bug-analyzer
+- Outcome: succeeded | failed
+- Branch: 
+- Head SHA: `git rev-parse HEAD`
+- Đã push: có / không (lý do)
 
-## Summary
+## Tóm tắt thay đổi
 
-## Files changed
--
+## File đã đổi
+- 
 
-## Implementation notes
+## Lệnh kiểm tra
+| Lệnh | Exit code | Kết quả |
+|---|---:|---|
 
-## Tests executed
-| Test/command | Result | Exit code | Evidence |
-|---|---|---:|---|
+## Finding đã xử lý (nếu là vòng sửa)
+| Finding | Cách xử lý |
+|---|---|
 
-## Git state
-- Commit:
-- `git status`:
-- Uncommitted changes:
-
-## Risks / limitations
-
-## Follow-up tasks / decisions required
+## Rủi ro / ảnh hưởng app khác / việc còn lại

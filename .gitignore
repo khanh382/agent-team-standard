@@ -6,17 +6,12 @@
 *.key
 secrets/
 
-# Agent Team runtime state (retain placeholders and templates)
-.agent-team/state/runs/**
-.agent-team/state/tasks/**
-.agent-team/state/bugs/**
-.agent-team/state/checkpoints/**
-.agent-team/state/reports/**
-.agent-team/state/decisions/**
-!.agent-team/state/**/.gitkeep
-!.agent-team/state/README.md
+# Agent Team — Leader's local state (task ledger, briefs, events) and reviewer scratch reports
+.agent-team/state/
+.agent-team/review-reports/
+.agent-team/backups/
 
-# Tool/runtime logs
+# Tool/runtime
 *.log
 .orca-cache/
 .opencode/cache/

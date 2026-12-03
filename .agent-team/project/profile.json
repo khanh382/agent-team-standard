@@ -1,0 +1,83 @@
+{
+  "profile_version": "1",
+  "project": {
+    "name": "CHANGE_ME",
+    "description": "Điền sau bước Discovery. Leader cập nhật file này khi kiến trúc đã được chốt.",
+    "language": "vi",
+    "repository_mode": "MONOREPO"
+  },
+  "git": {
+    "integration_branch": "dev",
+    "remote": "origin",
+    "merge_method": "squash",
+    "delete_task_branch_after_merge": false
+  },
+  "apps": [
+    {
+      "id": "backend",
+      "path": "backend/",
+      "description": "Backend / API / database",
+      "guide": "docs/project/apps/backend.md",
+      "commands": {
+        "install": "",
+        "lint": "",
+        "typecheck": "",
+        "test": "",
+        "build": ""
+      }
+    },
+    {
+      "id": "frontend",
+      "path": "frontend/",
+      "description": "Web cho người dùng cuối",
+      "guide": "docs/project/apps/frontend.md",
+      "commands": {
+        "install": "",
+        "lint": "",
+        "typecheck": "",
+        "test": "",
+        "build": ""
+      }
+    },
+    {
+      "id": "admin",
+      "path": "admin/",
+      "description": "Trang quản trị",
+      "guide": "docs/project/apps/admin.md",
+      "commands": {
+        "install": "",
+        "lint": "",
+        "typecheck": "",
+        "test": "",
+        "build": ""
+      }
+    }
+  ],
+  "shared_paths": [
+    {
+      "path": "packages/",
+      "owner": "leader",
+      "note": "Thư mục dùng chung/contract: chỉ 1 task được ghi tại 1 thời điểm; thay đổi phải báo mọi app bị ảnh hưởng."
+    }
+  ],
+  "team": {
+    "max_parallel_coders": 3,
+    "roles": {
+      "leader": { "agent": "claude", "model": "" },
+      "coder": { "agent": "opencode", "model": "" },
+      "reviewer": { "agent": "claude", "model": "" },
+      "bug_analyzer": { "agent": "claude", "model": "" }
+    },
+    "coder_overrides": {
+      "backend": { "agent": "opencode", "model": "" },
+      "frontend": { "agent": "opencode", "model": "" },
+      "admin": { "agent": "opencode", "model": "" }
+    },
+    "reviewer_must_differ_from_coder": "model"
+  },
+  "quality_gates": {
+    "required_commands": ["lint", "typecheck", "test", "build"],
+    "skip_empty_commands": true,
+    "require_github_checks_green": true
+  }
+}
