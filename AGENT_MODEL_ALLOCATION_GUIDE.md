@@ -98,3 +98,18 @@ Chi tiết và cơ chế chặn: `.agent-team/policies/git.md`, `.agent-team/pol
 ## 9. Nguồn tham khảo (kiểm tra lại trước khi dùng)
 
 Anthropic Models overview và Pricing; Claude Code docs; DeepSeek Models & Pricing; DeepSeek ↔ OpenCode integration; OpenCode Models (https://opencode.ai/docs/models/).
+
+
+
+
+
+
+
+
+================================
+
+Phần này là Promt khi mẫu khi bị ngắt công việc giữa chừng.chỉ ghi vào file để dễ nhớ không cần dùng đến ghi chưa yêu cầu:
+
+Tiếp tục dự án. Đọc AGENTS.md, chạy doctor và report, làm theo .agent-team/workflows/recovery.md.
+Worker dừng vì provider hết credit; tôi đã nạp tiền (hoặc đã đổi model trong profile.json).
+Đối chiếu sổ task với Orca và PR trên GitHub, báo tôi tình trạng từng task, rồi mới dispatch lại.
