@@ -197,6 +197,12 @@
         "critical"
       ]
     },
+    "review_focus": {
+      "enum": [
+        "security",
+        "architecture"
+      ]
+    },
     "owner_approval": {
       "type": "boolean"
     },
