@@ -133,6 +133,41 @@
         "coder_overrides": {
           "type": "object"
         },
+        "provider_routing": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "go-first",
+                "api-first"
+              ]
+            },
+            "go_quota_soft_floor": {
+              "type": "number",
+              "minimum": 0
+            },
+            "go_reset_warn_days": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "api_soft_floor_usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "offpeak_api_for_batch": {
+              "type": "boolean"
+            },
+            "fallback_on": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
         "reviewer_must_differ_from_coder": {
           "enum": [
             "model",

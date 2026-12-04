@@ -102,6 +102,23 @@
         "model": ""
       }
     },
+    "provider_routing": {
+      "mode": "go-first",
+      "go_quota_soft_floor": 0.3,
+      "go_reset_warn_days": 3,
+      "api_soft_floor_usd": 1.5,
+      "offpeak_api_for_batch": true,
+      "fallback_on": [
+        "429",
+        "503",
+        "5xx",
+        "timeout",
+        "quota_exhausted",
+        "balance_exhausted",
+        "auth"
+      ],
+      "note": "Chỉ là project override, optional: thiếu field thì dùng default trong GUIDE mục 2.2/2.3. Khung giờ peak/off-peak và thứ tự ưu tiên thuộc GUIDE, không chép vào đây. Trạng thái runtime (quota Go, ngày reset, số dư API) ở .agent-team/state/provider_state.json (gitignored)."
+    },
     "reviewer_must_differ_from_coder": "model",
     "reviewer_by_risk": {
       "high": {

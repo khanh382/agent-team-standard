@@ -40,6 +40,8 @@ Khi loại bỏ Orca Desktop, vai trò quản lý trạng thái và điều ph�
 
 Trước khi sinh `auto_orchestrator.py`/`profile.json`, script phải kiểm tra xem máy chạy **có OpenCode Go** hay không (chạy `opencode models` và tìm provider `opencode-go`). Sau đó áp dụng đúng thứ tự sau, **không tự ý đảo ngược**:
 
+> **Ngoại lệ duy nhất:** *định tuyến theo giờ/quota* ở **mục 2.2** — chỉ áp cho **task mới**, phải là policy đã duyệt trong `profile.json`. Mọi thay đổi provider *trong lúc chạy* thuộc **mục 2.3 (fallback sự cố)**, không phải quyền tuỳ ý của script hay Worker.
+
 | Tình huống | Model chính (primary) | Fallback tự động | Ghi chú |
 | :--- | :--- | :--- | :--- |
 | **CÓ OpenCode Go** | `opencode-go/deepseek-v4.1-flash` | `deepseek/deepseek-flash` (DeepSeek API chính chủ) | Ưu tiên dùng hạn mức của gói. Khi gặp `429 Rate Limit` / `503` / hết hạn mức → tự động chuyển sang API cho phần còn lại của phiên chạy. |
@@ -52,6 +54,61 @@ Trước khi sinh `auto_orchestrator.py`/`profile.json`, script phải kiểm tr
 - Trong `auto_orchestrator.py`, log rõ nguồn đang dùng (`opencode-go` hay `deepseek-api`) và số lần đã fallback để dễ kiểm tra khi chạy xuyên đêm.
 - Chạy thử `opencode run --model <model> "ping"` để xác nhận model resolve được trước khi spawn hàng loạt Worker.
 
+### 2.2 Định tuyến provider theo giờ & quota (chỉ áp cho task mới)
+
+**Routing ≠ Fallback.** Routing là quyết định **trước khi task bắt đầu** (policy, deterministic trong script); fallback là phản ứng **sự cố trong task** (mục 2.3). Không trộn hai cơ chế, không để model/Worker tự quyết.
+
+**Thứ tự ưu tiên khi các tiêu chí xung đột:**
+
+```text
+Đúng việc / test pass  >  Không đứt luồng (giữ provider + cache trong task)  >  Rẻ
+Trong "rẻ":  cache (~30×)  >  chọn model  >  chọn nguồn  >  chọn giờ (2×)
+```
+
+**Mặc định: `opencode-go/deepseek-v4.1-flash` mọi giờ.** Chỉ lệch mặc định theo bảng sau, và **chỉ cho task mới** (chưa có lượt gọi model đầu tiên). Task đang chạy giữ nguyên provider tới hết task kể cả khi qua ranh giới giờ. Muốn rẻ hơn thì **lên lịch** cho task *bắt đầu* ở off-peak (scheduling) — không cắt/restart task giữa chừng (switching).
+
+| Go còn | Ngày tới reset | Hành động |
+| :--- | :--- | :--- |
+| **> 30%** | bất kỳ | **Go** mọi giờ, không xét giá |
+| **≤ 30%** | **> 3 ngày** | Task `high`/`critical` hoặc cần tương tác → **Go**; task nặng/batch ở off-peak → **DeepSeek API** (chỉ khi số dư ≥ $1.5) |
+| **≤ 30%** | **≤ 3 ngày** | **Go** mọi giờ — xả hết trước reset |
+| **= 0** | — | **DeepSeek API** nếu số dư ≥ $1.5; dưới sàn → nạp; chưa nạp được → thang ở mục 3.1 |
+
+**Quy tắc phụ:**
+
+- Quota Go là **use-it-or-lose-it**: mục tiêu là dùng hết **sát ngày reset**, không để cạn giữa chu kỳ.
+- **Sàn API $1.5:** dưới mức này thì cảnh báo + nạp, **không dispatch batch mới**; script không được chạy API xuống ~$0.
+- Peak/off-peak **chỉ áp cho DeepSeek API**, không áp cho `opencode-go`.
+- Không ping-pong: đã theo nhánh nào thì giữ tới hết task; task kế tiếp mới tính lại.
+
+**Nơi lưu cấu hình:** default trong guide này; project override **tối thiểu, optional** ở `profile.json` (`team.provider_routing` — thiếu field thì dùng default); trạng thái runtime (quota, ngày reset, số dư) ở `.agent-team/state/provider_state.json` (đã gitignore). `auto_orchestrator.py` đọc `provider_routing` lúc lập dispatch và log nguồn đã chọn.
+
+### 2.3 Fallback (xử lý sự cố) — danh sách lỗi đóng
+
+Fallback **chỉ** kích hoạt bởi lỗi hạ tầng, do runtime/script bắt — **không** do model tự quyết:
+
+- `429`, `503`, `5xx` từ provider, timeout hoặc lỗi mạng, **hết quota** OpenCode Go, **hết số dư** DeepSeek API, lỗi auth của provider đang dùng.
+
+**Không** phải lý do fallback: model trả lời kém, test/review fail, context overflow (compact hoặc retry cùng provider), "thử model khác", "giờ này rẻ hơn", "hết tiền nên đổi model".
+
+**Quy tắc:**
+
+1. **Một chiều trong task:** đã fallback sang API thì ở API tới hết task (tránh flapping, giữ cache); task sau mới xét lại theo mục 2.2.
+2. **Thang đúng thứ tự:** `Go → DeepSeek API → deepseek-v4.1-flash-free (chỉ low/medium, ở ranh giới task) → BLOCKED (high/critical)`. Hết số dư API giữa task thì **quay về Go nếu còn quota** là fallback hợp lệ.
+3. **Ghi log vào `.agent-team/state/provider_state.json`:** `from → to`, reason code, thời điểm, SHA, `fallback_count`; kèm handoff ngắn và lưu ý **lượt gọi đầu ở nguồn mới mất prompt cache**.
+4. **Không tự chuyển Sonnet** vì cạn quota/số dư. Chỉ đổi khi có xác nhận rõ ràng trong `profile.json`/biến môi trường.
+
+#### Đổi nguồn có giữ ngữ cảnh không?
+
+Ngữ cảnh thuộc **session OpenCode**, không thuộc model và không thuộc Orca/script.
+
+- **Giữ ngữ cảnh:** `auto_orchestrator.py` phải respawn **đúng session** với model khác, cùng `git worktree`:
+  `opencode run --session <ses_id> --model deepseek/deepseek-flash`
+  Model mới đọc lại toàn bộ lịch sử, tool call/output, file đã đọc và plan. Chỉ **mất prompt cache ở lượt đầu** (cache-miss toàn bộ).
+- **Mất ngữ cảnh:** chạy `opencode run` mới **không** `--session`, tạo worker mới, hoặc worktree khác. Khi đó **bắt buộc handoff**: trạng thái task + `git diff`/SHA + finding còn mở + bước còn lại.
+- Script phải **lưu `ses_id` theo task** trong `.agent-team/state/<task_id>.json` để còn resume được; log cả `ses_id`, `from`, `to`, `reason`.
+- Ưu tiên **cùng family** (`opencode-go/deepseek-v4.1-flash` ↔ `deepseek/deepseek-flash`) để không lệch format tool call; tránh nhảy sang model có context window nhỏ hơn (dễ compact, mất chi tiết); đổi ở **ranh giới lượt**, không replay prompt đã gửi. Cú pháp theo OpenCode v2.4.x — kiểm tra `opencode run --help` nếu nâng version.
+
 ---
 
 ## 3. Cơ chế tự bảo vệ khi không có người giám sát (Guardrails)
@@ -61,9 +118,11 @@ Vì không có giao diện Orca để con người theo dõi trực tiếp, bắ
 1. **Ngắt mạch vòng lặp vô hạn (Circuit Breaker):**
    - Mỗi task chỉ được phép chạy tối đa **25 tool calls** hoặc **3 vòng review**. Nếu vượt quá, Orchestrator tự động đánh dấu `BLOCKED`, lưu log ra `reports/blocked_tasks.md` và chuyển sang task kế tiếp thay vì để Agent tự sửa qua lại đốt sạch tiền API lúc nửa đêm.
 2. **Định tuyến ưu tiên giờ thấp điểm (Off-Peak Scheduler):**
-   - Nếu chạy lượng batch lớn qua DeepSeek API trực tiếp, cấu hình scheduler đẩy các task nặng (refactor, viết bộ unit test lớn) vào khung **17:00 – 08:00 giờ VN** và cuối tuần để hưởng mức giảm giá **50%** của DeepSeek.
+   - Chỉ áp cho **DeepSeek API**: giá off-peak bằng **50% giá peak**. Theo bảng giá DeepSeek từ 16/08/2026, **peak = 08:00–11:00 và 13:00–17:00 (giờ VN), Thứ 2–Thứ 6** (UTC `01:00–04:00` và `06:00–10:00`, trừ ngày lễ TQ); **mọi khung còn lại + cuối tuần là off-peak** (khung **11:00–13:00** cũng off-peak).
+   - Scheduler được **dời giờ bắt đầu** task nặng để rơi vào off-peak, nhưng **không** đổi provider giữa task. Việc chọn provider cho task mới theo **mục 2.2**; nhớ kiểm tra lại bảng giá định kỳ vì DeepSeek đã đổi khung giờ ít nhất một lần.
 3. **Tự động chuyển mạch Provider (Auto-Failover):**
-   - Áp dụng theo **mục 2.1**. Nếu **có OpenCode Go**, dùng `opencode-go/deepseek-v4.1-flash` làm primary; bắt mã lỗi HTTP `429` hoặc `503` để tự động chuyển hướng sang `deepseek/deepseek-flash` từ **DeepSeek API chính chủ** trong suốt phần còn lại của phiên chạy. Nếu **không có OpenCode Go**, dùng thẳng `deepseek/deepseek-flash` từ DeepSeek API và không khai báo provider `opencode-go`.
+   - Chỉ theo **mục 2.3** (danh sách lỗi đóng, một chiều trong task). Nếu **có OpenCode Go**, dùng `opencode-go/deepseek-v4.1-flash` làm primary; bắt `429`/`503`/hết quota để chuyển sang `deepseek/deepseek-flash` (DeepSeek API) tới hết task. Nếu **không có OpenCode Go**, dùng thẳng `deepseek/deepseek-flash` và không khai báo provider `opencode-go`.
+   - Fallback **không** phải công cụ để tối ưu giá, để lách quota hay để "thử model khác".
 4. **Hợp đồng giao tiếp chuẩn JSON (Structured Output):**
    - Mọi báo cáo giữa Worker, Reviewer và Orchestrator đều xuất ra file trạng thái `.agent-team/state/<task_id>.json` thay vì chat tự do, giúp Orchestrator (Sonnet 5.5) đọc trạng thái chỉ tốn vài trăm token mỗi vòng kiểm tra.
 
@@ -80,7 +139,8 @@ Chi phí tham chiếu: **~$0.20/task**, 28 task **≈ $5–7**. Rủi ro chính 
 | :--- | :--- |
 | Còn tiền | DeepSeek API trả phí |
 | Sắp hết (< $1.5) | Cảnh báo + nạp; **không start batch mới** |
-| Hết tiền, chưa nạp được | Task `low/medium`: chuyển `deepseek-v4.1-flash-free` (provider `opencode`) **ở ranh giới task**; task `high/critical`: **BLOCKED** chờ nạp |
+| Hết tiền giữa task, Go còn quota | Quay về `opencode-go/deepseek-v4.1-flash` (fallback hợp lệ theo mục 2.3), ghi event |
+| Hết tiền, chưa nạp được, Go hết quota | Task `low/medium`: chuyển `deepseek-v4.1-flash-free` (provider `opencode`) **ở ranh giới task**; task `high/critical`: **BLOCKED** chờ nạp |
 | Mọi trường hợp | **Không tự chuyển Sonnet** vì cạn ví |
 
 5. **Free model chỉ là van xả:** rate limit/context thấp hơn, độ ổn định không đảm bảo, và free tier có thể dùng dữ liệu để cải thiện model → **không gửi code nhạy cảm/bí mật**, chỉ dùng cho `low/medium`.
@@ -100,6 +160,8 @@ Hãy thiết lập toàn bộ hạ tầng chạy tự động không cần Orca 
    - `orchestrator` & `gate_reviewer_2`: `claude-sonnet-5-5` (vòng lặp chính là script; chỉ gọi Sonnet khi cần quyết định)
    - `worker_pool`: `deepseek-flash` theo mục 2.1 — nếu có OpenCode Go thì primary `opencode-go/deepseek-v4.1-flash` + fallback tự động `deepseek/deepseek-flash` (DeepSeek API) khi bị `429/503`/hết hạn mức; nếu không có OpenCode Go thì dùng thẳng `deepseek/deepseek-flash` và không khai báo provider `opencode-go`.
    - `gate_reviewer_1`: `deepseek/deepseek-v4-pro` (hoặc `opencode-go/deepseek-v4-pro` nếu có Go)
+   - Định tuyến theo giờ/quota (mục 2.2) chỉ áp cho **task mới**, ghi vào `team.provider_routing` (optional, thiếu thì dùng default); **không** đưa số dư/quota runtime vào `profile.json`.
+   - Fallback (mục 2.3) chỉ theo danh sách lỗi đóng, một chiều trong task; thang `Go → API → free (low/medium) → BLOCKED`; **không tự chuyển Sonnet**.
 3. Sinh script điều phối tự động (`scripts/auto_orchestrator.py`) tích hợp sẵn: tự tạo git worktree, chạy worker song song, kiểm tra test runner, chạy 2 tầng review qua `git diff`, tự động merge khi APPROVED và ngắt mạch (Circuit Breaker) nếu fail quá 3 vòng. Bắt buộc thêm **pre-flight balance check** (dừng nếu số dư DeepSeek < $5 hoặc thấp hơn `số task × $0.7 + $1`), **log chi phí từng task**, và **cấm tự chuyển Sonnet khi chỉ hết số dư** (đánh dấu BLOCKED và báo chủ dự án; task low/medium có thể dùng `deepseek-v4.1-flash-free` ở ranh giới task).
 4. Xuất lệnh CLI duy nhất để tôi kích hoạt toàn bộ hệ thống chạy tự động sau khi duyệt kế hoạch.
 ```
@@ -112,5 +174,5 @@ Khi mở lại terminal sau sự cố ngắt quãng, chạy thẳng lệnh sau v
 
 ```text
 Đọc AGENTS.md và .agent-team/state/. Kiểm tra các git worktree đang dang dở, đối chiếu với plan.json và lịch sử git log nhánh dev. Dọn dẹp các tiến trình zombie, cập nhật lại trạng thái các task chưa merge về PENDING và tiếp tục chạy vòng lặp điều phối tự động.
-Nếu dừng vì DeepSeek hết số dư: nạp thêm và chạy tiếp bằng `deepseek-flash`, không tự chuyển sang Sonnet. Nếu chưa nạp được, task low/medium dùng `deepseek-v4.1-flash-free` ở ranh giới task, task high/critical để BLOCKED. Trước khi chạy lại, kiểm tra số dư tối thiểu $5, log chi phí các task vừa chạy và báo tôi nếu có task vượt ~$1.
+Nếu dừng vì DeepSeek hết số dư: nạp thêm và chạy tiếp bằng `deepseek-flash`, không tự chuyển sang Sonnet. Nếu chưa nạp được: task low/medium dùng `deepseek-v4.1-flash-free` ở ranh giới task, task high/critical để BLOCKED; nếu OpenCode Go còn quota thì quay về `opencode-go/deepseek-v4.1-flash` (fallback hợp lệ theo mục 2.3). Task đang dở giữ nguyên provider tới hết task — chỉ task mới mới xét lại định tuyến theo mục 2.2. Trước khi chạy lại, kiểm tra số dư tối thiểu $5, log chi phí các task vừa chạy và báo tôi nếu có task vượt ~$1.
 ```
