@@ -30,11 +30,11 @@ Khi loại bỏ Orca Desktop, vai trò quản lý trạng thái và điều ph�
 | **`architect` (Planner & Final Audit)** | Claude Code CLI (On-demand) | `claude-opus-5-5` | Chạy 1 lần đầu để lập DAG `plan.json` và 1 lần cuối cùng khi 100% task trong `plan.json` đã merge vào `dev`. |
 | **`orchestrator` (Master Controller)** | Claude Code CLI (Daemon/Loop) | `claude-sonnet-5-5` | Đọc trạng thái `plan.json`, tạo/xóa `git worktree`, gọi subprocess `opencode run`, xử lý git merge. Giới hạn sleep/poll mỗi 30s để không đốt token rỗng. |
 | **`worker_pool` (2–3 Subprocesses)** | OpenCode CLI (`opencode run`) | `deepseek-flash` — xem quy tắc chọn nguồn ở **mục 2.1** | Mỗi worker bị cô lập trong 1 `git worktree` và 1 thư mục biến môi trường riêng. Tự động reset session sau mỗi task để giữ cache. |
-| **`gate_reviewer_1` (Kiểm duyệt logic sơ bộ)** | OpenCode CLI (`opencode run`) | `deepseek/deepseek-v4-pro` (hoặc `opencode-go/deepseek-v4-pro` nếu có Go / `glm-5.3`) | Chạy ngay sau khi `npm test` / `pytest` pass. Kiểm tra xem code có đáp ứng đủ Acceptance Criteria trong `plan.json` không. |
+| **`gate_reviewer_1` (Kiểm duyệt logic sơ bộ)** | OpenCode CLI (`opencode run`) | `deepseek-flash` theo **mục 2.1** (phiên mới, chỉ nhận `spec` + `git diff`, không dùng lại session của Worker) | Chạy ngay sau khi `npm test` / `pytest` pass. Kiểm tra xem code có đáp ứng đủ Acceptance Criteria trong `plan.json` không. |
 | **`gate_reviewer_2` (Chốt hạ Diff)** | Claude Code CLI (Subprocess) | `claude-sonnet-5-5` | Chỉ nhận input từ lệnh `git diff dev...task-branch`. Trả về JSON `{ "status": "APPROVED" | "CHANGES_REQUESTED", "comments": "..." }`. |
-| **`emergency_escalator` (Gỡ kẹt)** | Claude Code CLI (Subprocess) | `claude-opus-5-5` | Chỉ kích hoạt khi task đã qua vòng review thứ 2 mà vẫn chưa pass (trước khi chạm trần 3 vòng) hoặc task gắn cờ `risk: critical`. |
+| **`emergency_escalator` (Gỡ kẹt)** | Claude Code CLI (Subprocess) | `claude-sonnet-5-5` (`claude-opus-5-5` khi task `risk: critical` và còn quota) | Chỉ kích hoạt khi task đã qua vòng review thứ 2 mà vẫn chưa pass (trước khi chạm trần 3 vòng) hoặc task gắn cờ `risk: critical` (task chạm auth/phân quyền, tiền, migration, bảo mật phải gắn `critical`). |
 
-> **Nếu dùng Claude Code gói $20 (Pro):** (a) Opus 5.5 vẫn dùng được nhưng **quota thấp** — chỉ giữ Opus cho `architect` (1 lần đầu + 1 lần cuối) và `emergency_escalator` khi task thật sự critical; nếu quota sắp cạn thì hạ các vai này xuống `claude-sonnet-5-5` + chủ dự án duyệt tay. (b) **Không** để `orchestrator` là LLM poll 24/7 — vòng lặp chính phải là **script xác định**, chỉ gọi Sonnet khi có sự kiện/quyết định.
+> **Nếu dùng Claude Code gói $20 (Pro):** (a) Opus 5.5 vẫn dùng được nhưng **quota thấp** — chỉ giữ Opus cho `architect` (1 lần đầu + 1 lần cuối) và `emergency_escalator` khi task thật sự critical (còn lại Sonnet); nếu quota sắp cạn thì hạ các vai này xuống `claude-sonnet-5-5` + chủ dự án duyệt tay. (b) **Không** để `orchestrator` là LLM poll 24/7 — vòng lặp chính phải là **script xác định**, chỉ gọi Sonnet khi có sự kiện/quyết định.
 
 ### 2.1 Quy tắc chọn nguồn cho `deepseek-flash` (áp dụng cho `worker_pool` và mọi Agent dùng Flash)
 
@@ -52,7 +52,7 @@ Trước khi sinh `auto_orchestrator.py`/`profile.json`, script phải kiểm tr
 - **Có OpenCode Go:** đặt `worker_pool` model = `opencode-go/deepseek-v4.1-flash`, cấu hình fallback `deepseek/deepseek-flash` trong `opencode.json`/`profile.json`. Chỉ bắt mã lỗi `429`, `503` hoặc lỗi hết hạn mức để fallback; **không** fallback khi lỗi code/logic (để Worker tự sửa và tránh đốt tiền vô ích).
 - **Không có OpenCode Go:** đặt `worker_pool` model = `deepseek/deepseek-flash` và **không** khai báo provider `opencode-go`. Xóa cấu hình `opencode-go` còn sót trước khi chạy.
 - Trong `auto_orchestrator.py`, log rõ nguồn đang dùng (`opencode-go` hay `deepseek-api`) và số lần đã fallback để dễ kiểm tra khi chạy xuyên đêm.
-- Chạy thử `opencode run --model <model> "ping"` để xác nhận model resolve được trước khi spawn hàng loạt Worker.
+- Chạy thử `opencode run --model <model> "ping"` để xác nhận model resolve được trước khi spawn hàng loạt Worker. **Chỉ thấy `opencode-go` trong `opencode models` là chưa đủ**: nếu ping báo lỗi region (ví dụ "hosted outside Europe and the United States… Select Global"), chủ dự án phải tự quyết định bật **Global** trong cài đặt Privacy của OpenCode (code có thể được xử lý ngoài EU/US). Chưa bật hoặc không đồng ý thì coi như **KHÔNG có OpenCode Go** và dùng thẳng `deepseek/deepseek-flash`.
 
 ### 2.2 Định tuyến provider theo giờ & quota (chỉ áp cho task mới)
 
@@ -156,10 +156,11 @@ Chi phí tham chiếu: **~$0.20/task**, 28 task **≈ $5–7**. Rủi ro chính 
 Hãy thiết lập toàn bộ hạ tầng chạy tự động không cần Orca Desktop cho dự án này:
 1. Tạo `plan.json` chia nhỏ toàn bộ dự án thành các task có đồ thị phụ thuộc (`depends_on`), kèm `paths` độc lập để chạy song song nhiều git worktree không xung đột.
 2. Tạo cấu hình `.agent-team/project/profile.json` phân bổ:
-   - `architect` & `emergency_escalator`: `claude-opus-5-5` — gói $20 vẫn có Opus nhưng quota thấp, chỉ dùng cho lần lập plan/nghiệm thu và task thật critical; nếu sắp cạn quota thì dùng `claude-sonnet-5-5` + chủ dự án duyệt tay
+   - `architect`: `claude-opus-5-5` — gói $20 vẫn có Opus nhưng quota thấp, chỉ dùng cho lần lập plan/nghiệm thu; nếu sắp cạn quota thì dùng `claude-sonnet-5-5` + chủ dự án duyệt tay
+   - `emergency_escalator`: `claude-sonnet-5-5`; `claude-opus-5-5` chỉ khi task `risk: critical` và còn quota. Sonnet/Opus không viết code, chỉ phân tích rồi giao lại worker
    - `orchestrator` & `gate_reviewer_2`: `claude-sonnet-5-5` (vòng lặp chính là script; chỉ gọi Sonnet khi cần quyết định)
    - `worker_pool`: `deepseek-flash` theo mục 2.1 — nếu có OpenCode Go thì primary `opencode-go/deepseek-v4.1-flash` + fallback tự động `deepseek/deepseek-flash` (DeepSeek API) khi bị `429/503`/hết hạn mức; nếu không có OpenCode Go thì dùng thẳng `deepseek/deepseek-flash` và không khai báo provider `opencode-go`.
-   - `gate_reviewer_1`: `deepseek/deepseek-v4-pro` (hoặc `opencode-go/deepseek-v4-pro` nếu có Go)
+   - `gate_reviewer_1`: `deepseek-flash` theo mục 2.1 (phiên mới, chỉ `spec` + `git diff`)
    - Định tuyến theo giờ/quota (mục 2.2) chỉ áp cho **task mới**, ghi vào `team.provider_routing` (optional, thiếu thì dùng default); **không** đưa số dư/quota runtime vào `profile.json`.
    - Fallback (mục 2.3) chỉ theo danh sách lỗi đóng, một chiều trong task; thang `Go → API → free (low/medium) → BLOCKED`; **không tự chuyển Sonnet**.
 3. Sinh script điều phối tự động (`scripts/auto_orchestrator.py`) tích hợp sẵn: tự tạo git worktree, chạy worker song song, kiểm tra test runner, chạy 2 tầng review qua `git diff`, tự động merge khi APPROVED và ngắt mạch (Circuit Breaker) nếu fail quá 3 vòng. Bắt buộc thêm **pre-flight balance check** (dừng nếu số dư DeepSeek < $5 hoặc thấp hơn `số task × $0.7 + $1`), **log chi phí từng task**, và **cấm tự chuyển Sonnet khi chỉ hết số dư** (đánh dấu BLOCKED và báo chủ dự án; task low/medium có thể dùng `deepseek-v4.1-flash-free` ở ranh giới task).

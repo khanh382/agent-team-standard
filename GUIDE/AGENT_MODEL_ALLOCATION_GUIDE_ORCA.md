@@ -30,9 +30,10 @@ Hướng dẫn phân bổ Agent/Model tối ưu cho luồng làm việc **Orca D
 | **`designer` (UI/UX)** | **Claude Code** (`claude-sonnet-5-5`) | Claude Code Subscription | Tạo design tokens, component nền, trang mẫu và `ui-guide.md`. Chủ dự án duyệt bằng mắt trên Orca trước khi giao Coder ghép trang. |
 | **`coder` (Dev 1 BE, Dev 2 FE, Dev 3 Độc lập)** | **OpenCode** (`deepseek-flash`) — xem quy tắc chọn nguồn ở **mục 2.1–2.3** | **OpenCode Go** (nếu có) + **DeepSeek API** (fallback, hoặc dùng thẳng nếu không có OpenCode Go) | Chạy trên **3 `git worktree` riêng biệt** để bảo toàn Prompt Cache. Bắt buộc tự chạy `lint / typecheck / unit test` pass mới được đẩy lên Review. |
 | **`reviewer` (Reviewer chính)** | **Claude Code** (`claude-sonnet-5-5`) | Claude Code Subscription | Chỉ nhận `git diff` + `spec` (không đọc lịch sử chat của Worker) để review độc lập. |
-| **`reviewer_by_risk` (`high`/`critical`) & `bug_analyzer`** | **Claude Code** (`claude-opus-5-5`) | Claude Code Subscription | Chỉ kích hoạt cho task bảo mật/thanh toán/migration hoặc khi Worker + Sonnet sửa **quá 2 vòng** không xong. |
+| **`reviewer_by_risk`** | **Claude Code** — `high`: `claude-sonnet-5-5`; `critical`: `claude-opus-5-5` | Claude Code Subscription | `critical` (bảo mật/thanh toán/migration) mới dùng Opus ở vòng review đầu. `high` dùng Sonnet; chỉ lên Opus khi escalate (Worker sửa **quá 2 vòng** không xong). |
+| **`bug_analyzer`** | **Claude Code** (`claude-sonnet-5-5`; `claude-opus-5-5` khi task `critical` và còn quota) | Claude Code Subscription | Chỉ kích hoạt khi Worker sửa **quá 2 vòng** không xong hoặc task bảo mật/thanh toán/migration. Phân tích nguyên nhân gốc rồi giao lại Coder (DeepSeek Flash); **không tự viết code**. Không dùng DeepSeek cho vai này để giữ góc nhìn khác họ với Coder. |
 
-> **Nếu dùng Claude Code gói $20 (Pro):** Opus 5.5 vẫn dùng được nhưng **quota thấp**, nên chỉ giữ Opus cho việc ít lượt: `leader` (kiến trúc đầu đợt + nghiệm thu cuối đợt) và `reviewer_by_risk` high/critical. Mọi vòng lặp/điều phối dùng `claude-sonnet-5-5`. Nếu quota Opus sắp cạn: hạ high/critical xuống Sonnet + chủ dự án duyệt tay. Không dùng Opus cho `leader_execution` hay bất kỳ tác vụ lặp.
+> **Nếu dùng Claude Code gói $20 (Pro):** Opus 5.5 vẫn dùng được nhưng **quota thấp**, nên chỉ giữ Opus cho việc ít lượt: `leader` (kiến trúc đầu đợt + nghiệm thu cuối đợt), `reviewer_by_risk` critical và `bug_analyzer` khi task critical. Mọi vòng lặp/điều phối, review `high` và `bug_analyzer` thường dùng `claude-sonnet-5-5`. Nếu quota Opus sắp cạn: hạ critical xuống Sonnet + chủ dự án duyệt tay. **Sonnet/Opus không viết code**: Coder luôn là DeepSeek Flash. Không dùng Opus cho `leader_execution` hay bất kỳ tác vụ lặp.
 
 ### 2.1 Quy tắc chọn nguồn cho `deepseek-flash` (áp dụng cho mọi Agent dùng Flash)
 
@@ -49,7 +50,7 @@ Trước khi cấu hình `profile.json`, Leader phải kiểm tra xem tài kho�
 
 - **Có OpenCode Go:** đặt `team.roles.coder.model = "opencode-go/deepseek-v4.1-flash"` và khai báo fallback `"deepseek/deepseek-flash"` trong `opencode.json`/`profile.json`. Chỉ bật fallback cho đúng mã lỗi `429`, `503` hoặc lỗi hết hạn mức; **không** fallback khi lỗi code/logic (để Worker tự sửa).
 - **Không có OpenCode Go:** đặt `team.roles.coder.model = "deepseek/deepseek-flash"` và **không** khai báo provider `opencode-go`. Nếu cấu hình cũ còn sót `opencode-go`, xóa trước khi chạy để tránh lỗi khởi tạo model.
-- Sau khi đổi cấu hình, chạy thử `opencode run --model <model> "ping"` để xác nhận model resolve được trước khi dispatch Worker.
+- Sau khi đổi cấu hình, chạy thử `opencode run --model <model> "ping"` để xác nhận model resolve được trước khi dispatch Worker. **Chỉ thấy `opencode-go` trong `opencode models` là chưa đủ**: nếu ping báo lỗi region (ví dụ "hosted outside Europe and the United States… Select Global"), chủ dự án phải tự quyết định bật **Global** trong cài đặt Privacy của OpenCode (code có thể được xử lý ngoài EU/US). Chưa bật hoặc không đồng ý thì coi như **KHÔNG có OpenCode Go** và dùng thẳng `deepseek/deepseek-flash`.
 
 ### 2.2 Định tuyến provider theo giờ & quota (chỉ áp cho task mới)
 
@@ -151,7 +152,7 @@ Hãy lập Plan chi tiết, chia nhỏ các Task độc lập theo từng git wo
 2. Toàn bộ Coder (Backend, Frontend, Task độc lập) dùng `deepseek-flash` qua OpenCode theo đúng mục 2.1: **nếu có OpenCode Go** thì đặt primary `opencode-go/deepseek-v4.1-flash` và bật fallback tự động sang `deepseek/deepseek-flash` (DeepSeek API) khi bị `429/503`/hết hạn mức; **nếu không có OpenCode Go** thì dùng thẳng `deepseek/deepseek-flash` từ DeepSeek API và không khai báo provider `opencode-go`.
    - Định tuyến theo giờ/quota (mục 2.2) chỉ áp cho **task mới**; ghi cấu hình vào `team.provider_routing` (optional, thiếu thì dùng default) và **không** đưa số dư/quota runtime vào `profile.json`.
    - Fallback (mục 2.3) chỉ theo danh sách lỗi đóng, một chiều trong task; thang `Go → API → free (low/medium) → BLOCKED`; **không tự chuyển Sonnet**.
-3. Gắn nhãn `risk` (low/medium/high/critical) cho từng task: task low/medium dùng `claude-sonnet-5-5` review `git diff`; chỉ task high/critical mới gọi `claude-opus-5-5` (nếu quota Opus sắp cạn: Sonnet + chủ dự án duyệt tay).
+3. Gắn nhãn `risk` (low/medium/high/critical) cho từng task; task chạm auth/phân quyền, tiền/thanh toán, migration hoặc bảo mật phải gắn `critical` (không để `high`): task low/medium dùng `claude-sonnet-5-5` review `git diff`; task `high` cũng dùng Sonnet; chỉ task `critical` mới gọi `claude-opus-5-5` ở vòng review đầu (nếu quota Opus sắp cạn: Sonnet + chủ dự án duyệt tay). `bug_analyzer` dùng `claude-sonnet-5-5` (Opus khi critical); Sonnet/Opus không viết code.
 4. Kiểm tra ID model thực tế qua `opencode models` và `orca agent installed`; kiểm tra số dư DeepSeek API (tối thiểu $5 + auto-recharge dưới $1, khuyến nghị $1.5) trước khi chạy. Xuất báo cáo tóm tắt phân bổ để tôi duyệt trước khi chạy.
 ```
 
