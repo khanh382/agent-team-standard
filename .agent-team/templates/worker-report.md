@@ -20,3 +20,8 @@
 |---|---|
 
 ## Rủi ro / ảnh hưởng app khác / việc còn lại
+
+## Chi phí (tùy chọn — chỉ điền số runtime/provider thực sự trả về, không ước đoán; để trống nếu không có)
+- Model/provider thực tế (kể cả khi đã fallback):
+- input / output / cache_read tokens:
+- Ước tính chi phí:

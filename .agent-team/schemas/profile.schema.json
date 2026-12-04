@@ -136,6 +136,7 @@
         "reviewer_must_differ_from_coder": {
           "enum": [
             "model",
+            "family",
             "agent",
             "none"
           ]
@@ -159,6 +160,26 @@
         },
         "require_github_checks_green": {
           "type": "boolean"
+        },
+        "require_tests_on_submit": {
+          "type": "boolean"
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "max_review_rounds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_merge_conflict_rounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_failed_dispatch_retries": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

@@ -7,7 +7,8 @@ Bạn được Orca mở trong một **worktree review riêng**, checkout đúng
 1. Đọc brief: task, acceptance criteria, `Base`, `Head SHA`.
 2. Xác nhận `git rev-parse HEAD` trùng `Head SHA`. Nếu khác thì dừng và báo.
 3. Xem diff: `git diff <Base>...HEAD` (thường là `origin/dev...HEAD`).
-4. Chạy độc lập các lệnh kiểm tra trong brief. Ghi lệnh và exit code. Đây là QA evidence, không thay bằng lời Coder.
+4. Chạy các lệnh kiểm tra trong brief và ghi lệnh + exit code làm QA evidence; không thay bằng lời Coder. Được **bỏ qua lệnh nặng (full test suite, build)** nếu Leader ghi trong brief rằng CI đã xanh trên đúng `Head SHA`; khi đó ghi rõ nguồn bằng chứng (link/ID run CI) trong report và vẫn chạy lệnh nhắm vào phần thay đổi khi cần.
+   - **Vòng 2 trở đi (delta review):** nếu brief có `Previous SHA` và báo cáo vòng trước, chỉ xem `git diff <Previous SHA>..HEAD` và vùng ảnh hưởng trực tiếp, kiểm tra từng finding còn mở (VERIFIED / OPEN). Chỉ review lại toàn bộ khi đổi contract/kiến trúc nền, conflict hoặc merge `dev` làm đổi diện rộng, hoặc brief yêu cầu.
 5. Kiểm tra:
    - Đáp ứng từng acceptance criterion.
    - Logic, edge case, xử lý lỗi.

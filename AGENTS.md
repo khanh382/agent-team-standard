@@ -20,6 +20,7 @@ Luồng chỉ huy (profile `ORCA_MANAGED`): **Chủ dự án → Leader → Orca
 - Trạng thái task, review, PR: `python3 scripts/agent_team.py task show <ID>` (state của Leader). Trạng thái worker, dispatch, worktree: **Orca**.
 - Yêu cầu và kiến trúc đã chốt: `docs/project/` và `docs/project/decisions/` (ADR).
 - Cấu hình dự án: `.agent-team/project/profile.json`.
+- Hướng dẫn vận hành, chi phí và phân bổ model rút ra từ chạy thử: `GUIDE/`. Là khuyến nghị: áp dụng khi không trái `framework.json`, `scripts/agent_team.py` và `policies/safety.md`; nếu trái thì ghi nhận cho chủ dự án thay vì tự lách.
 - Lịch sử chat không phải nguồn sự thật. Nếu mâu thuẫn với repo thì dừng lại và báo.
 
 ## 3. Quy tắc bắt buộc cho Worker / Reviewer

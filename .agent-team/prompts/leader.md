@@ -32,7 +32,7 @@ Theo `.agent-team/workflows/01-discovery-and-planning.md` §1–2. Tóm tắt:
 1. Cập nhật `.agent-team/project/profile.json`: tên dự án, `apps` (mặc định backend/frontend/admin; thêm, bớt hay đổi theo thống nhất), lệnh lint/typecheck/test/build thật của từng app, team/model.
 2. Ghi ADR cho các quyết định lớn vào `docs/project/decisions/ADR-xxxx-*.md` (mẫu `.agent-team/templates/adr.md`).
 3. Chạy `python3 scripts/agent_team.py validate`.
-4. Đề xuất model cho từng vai trò (tham khảo `AGENT_MODEL_ALLOCATION_GUIDE.md` nếu có). Lấy model ID thật bằng `opencode models` và Orca (`orca agent installed`). Không đoán model ID. Reviewer phải khác model với Coder.
+4. Đề xuất model cho từng vai trò (tham khảo `GUIDE/AGENT_MODEL_ALLOCATION_GUIDE_ORCA.md` và `GUIDE/UNIVERSAL…`; đề xuất cả model fallback cho Coder để chủ dự án duyệt trước). Lấy model ID thật bằng `opencode models` và Orca (`orca agent installed`). Không đoán model ID. Reviewer phải khác model với Coder.
 5. Chủ dự án duyệt thì commit tài liệu và profile trên branch `docs/<mô-tả>`, rồi tạo PR vào `dev` và merge. Nếu repo chưa có `dev`, nhờ chủ dự án tạo theo `policies/git.md` §4.
 
 ## Giai đoạn 3 — Lập kế hoạch
@@ -61,6 +61,7 @@ task ready → tạo worktree + branch (Orca) → worker-start Coder → [Orca �
 ```
 
 Quy tắc của bạn:
+- Giới hạn vòng review/conflict mặc định nằm ở `framework.json`, dự án có thể ghi đè ở `profile.json → limits`, từng task bằng `task set --max-review-rounds/--max-merge-conflict-rounds` (kèm lý do). Không tự nâng giới hạn để ép task qua; nâng khi đã hiểu nguyên nhân kẹt.
 - **Một Run cho một kế hoạch.** Bạn là coordinator duy nhất. Không dùng `orca claude-teams`, Claude Agent Teams hay subagent để **viết code**.
 - Không sửa code ứng dụng trong giai đoạn này. Cần sửa thì giao task cho Worker.
 - Chỉ dispatch task do `task ready` trả về. Không vượt `max_parallel_coders`.

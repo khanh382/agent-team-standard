@@ -39,7 +39,8 @@ Không tự suy diễn nghiệp vụ. Giả định chỉ thành yêu cầu khi 
 ## 4. Kế hoạch (`docs/project/plan.json`)
 
 Quy tắc chia task:
-1. Một task, một app, một Coder. Kích thước vừa một phiên làm việc (khoảng 1–6 file trọng tâm).
+1. Một task, một app, một Coder, nghiệm thu được riêng. Kích thước tham chiếu (theo `GUIDE/UNIVERSAL…`, không phải giới hạn cứng): bình thường ≤ 15 file nghiệp vụ và ≤ ~2.000 dòng diff, 1 domain; vượt 30 file hoặc ~5.000 dòng hoặc > 2 domain thì nên tách, hoặc ghi lý do không tách vào `notes` của task. Loại trừ vendor, generated, lockfile, migration hàng loạt.
+   - Task port/migration/clone/rewrite: lập danh sách inventory (route, schema, test gốc, job…) trước khi giao, đặt đường dẫn trong `context_refs`; mục `PORTED` phải có bằng chứng, không tính `skip`/`todo`/stub.
 2. Contract trước, implement sau. Ví dụ: `BE-API-CONTRACT` → `BE-impl`, `FE-impl`, `ADMIN-impl` (FE/ADMIN `depends_on` contract).
 3. **Giao diện: thiết kế trước, ghép trang sau.** Task `role: "designer"` (tokens, component nền, 1–2 trang mẫu dữ liệu giả, `docs/project/ui-guide.md`, ảnh chụp trong `docs/project/ui-preview/`) đi trước; các task trang/màn hình `depends_on` nó và cấm sửa thư mục nền (`forbidden_paths`). Chủ dự án duyệt giao diện bằng mắt trước khi merge (cổng `owner_approval`), vì sửa lúc này rẻ hơn nhiều so với sau khi nhiều trang đã viết. Nên có ảnh tham khảo/Figma và UI kit đã chọn.
 4. Mỗi task có `risk` (low/medium/high/critical). High/critical dùng Reviewer mạnh hơn theo `team.reviewer_by_risk`. Task khó (nhiều module, transaction, logic nghiệp vụ phức tạp) gán `model` Coder mạnh ngay trong task.

@@ -3,7 +3,7 @@
 ## 1. Bắt buộc hỏi chủ dự án trước khi
 - Đổi scope, kiến trúc, API/DB contract, auth/phân quyền đã chốt.
 - Chạy migration phá hủy dữ liệu, thao tác trên dữ liệu thật hoặc production, deploy production, thao tác trên `main`.
-- Thêm dịch vụ hoặc thư viện trả phí, đổi provider hay model làm tăng chi phí đáng kể.
+- Thêm dịch vụ hoặc thư viện trả phí, đổi provider hay model làm tăng chi phí đáng kể. **Ngoại lệ:** chuyển sang model/provider fallback mà chủ dự án đã duyệt ở cổng duyệt kế hoạch (cùng mức chi phí hoặc rẻ hơn, ví dụ OpenCode Go → DeepSeek API khi gặp 429/503/hết hạn mức) thì Leader tự làm bằng `--retry-of` và ghi lý do vào `task set --reason`. Đổi sang model đắt hơn (ví dụ Coder DeepSeek → Sonnet) vẫn phải hỏi.
 - Đổi permission, secret, branch protection, xóa hàng loạt file/branch/worktree.
 - Vượt giới hạn vòng review hoặc merge (`framework.json → limits`).
 

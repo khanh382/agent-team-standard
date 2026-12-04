@@ -52,13 +52,15 @@ Nâng cấp framework cho dự án đã cài: `init --target … --apply --upgra
 | Thêm, bớt app (mobile, worker, landing…), đường dẫn, lệnh lint/test/build | `profile.json → apps` |
 | Số Coder song song | `profile.json → team.max_parallel_coders` |
 | Agent/model cho Leader (kiến trúc và điều phối), Designer, Coder (theo từng app), Reviewer (theo mức rủi ro) | `profile.json → team.roles`, `team.coder_overrides`, `team.reviewer_by_risk` (model ID thật lấy từ `opencode models` / `orca agent installed`) |
-| Reviewer phải khác Coder theo model hay agent | `team.reviewer_must_differ_from_coder` |
+| Mức độc lập Reviewer so với Coder | `team.reviewer_must_differ_from_coder`: `model` (mặc định), `family` (khác họ model, ví dụ không dùng deepseek-v4-pro review deepseek-flash), `agent`, `none` (tắt, chủ dự án chấp nhận) |
 | Thư mục dùng chung (packages/contracts) | `profile.json → shared_paths` |
 | Nhánh tích hợp, kiểu merge | `profile.json → git` |
 | Văn phong PR, brief, report | `.agent-team/templates/*.md` |
 | Giao diện: thiết kế trước, ghép trang sau | task `role: "designer"` trong `plan.json` (chủ dự án duyệt bằng mắt trước khi merge: `task approve`) |
 | Mức rủi ro từng task / model Coder riêng cho task khó | `risk`, `agent`, `model` trong task của `plan.json` |
-| Số vòng review hoặc merge tối đa | `.agent-team/framework.json → limits` (hoặc `task set --max-review-rounds` cho từng task) |
+| Số vòng review / conflict / retry tối đa | Cả dự án: `profile.json → limits` (ghi đè `framework.json → limits`). Từng task: `task set --max-review-rounds N` / `--max-merge-conflict-rounds N` |
+| Bắt Coder kèm bằng chứng test khi `task submit` | `profile.json → quality_gates.require_tests_on_submit: true` (cần `--tests pass` hoặc `--ci-url`); mặc định tắt |
+| Ghi token / chi phí thật | `task usage ID --model M --input-tokens … --cost …` (tùy chọn, số lấy từ Orca/provider); xem tổng bằng `report --by-model` |
 | Quy ước code của từng app | `docs/project/apps/<app>.md` (Coder đọc qua brief) |
 
 Dự án lớn: chia nhiều milestone trong `plan.json`, cho mỗi app nhiều task song song khi `paths` tách biệt, và tăng `max_parallel_coders` dần dựa trên tỷ lệ review fail và conflict thực tế.
@@ -80,7 +82,7 @@ opencode.json                      # quyền cho Coder OpenCode: chặn force-pu
   state/                           # sổ task của Leader (gitignored, tự tạo)
 docs/project/                      # ← tài liệu dự án: requirements, architecture, database, plan.json, ADR
 scripts/agent_team.py              # CLI (Python 3.9+, chỉ thư viện chuẩn)
-tests/                             # 32 test
+tests/                             # 39 test
 ```
 
 ## 5. CLI cho Leader
@@ -92,7 +94,8 @@ run set --run-id ID
 task ready | list | show ID
 task brief ID --role coder|reviewer|fix|conflict|bug-analyzer --write
 task start ID --dispatch D --orca-task O     → IN_PROGRESS
-task submit ID --sha SHA                     → REVIEW
+task submit ID --sha SHA [--tests pass|fail|skipped] [--ci-url U]   → REVIEW (--tests fail bị từ chối)
+task usage ID [--role R] [--model M] [--input-tokens N --output-tokens N --cache-read-tokens N --cost X]   → ghi token/chi phí (tùy chọn)
 task review ID --verdict pass|changes --sha SHA --tests pass|fail --report FILE --reviewer-model M
 task pr ID --url U --number N                → PR_OPEN
 task conflict ID --note "..."                → MERGE_CONFLICT
@@ -100,7 +103,7 @@ task merged ID --sha SHA                     → MERGED
 task block | set ID --status S --reason "..."
 task approve ID --note "..."                → ghi chủ dự án đã duyệt (task designer/owner_approval)
 pr-body ID --write
-report --by-model                           → tỷ lệ qua review vòng 1, số vòng review TB theo model
+report --by-model                           → tỷ lệ qua review vòng 1, số vòng review TB, token/chi phí (nếu có `task usage`) theo model
 init --target DIR [--apply] [--upgrade] | hooks install
 ```
 
@@ -118,7 +121,7 @@ Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`
 
 | Cơ chế | Trạng thái |
 |---|---|
-| Kiểm tra quy trình của CLI (SHA, độc lập, giới hạn, phụ thuộc) | **Đã kiểm thử** (32 test) |
+| Kiểm tra quy trình của CLI (SHA, độc lập, giới hạn, phụ thuộc) | **Đã kiểm thử** (39 test) |
 | Hook `pre-push` (push dev/main, force-push, xóa branch) | **Đã kiểm thử**. Client-side, `--no-verify` vượt được |
 | `opencode.json` deny rules | OpenCode 2.4.3 **load đúng** (`opencode debug agents`). Chặn theo pattern lệnh nên chưa kín mọi cách viết |
 | `.claude/settings.json` deny rules | Đã cấu hình, chặn theo prefix lệnh |
@@ -130,4 +133,9 @@ Mọi thay đổi trạng thái đều ghi vào `.agent-team/state/events.jsonl`
 - **Bỏ** những gì không phục vụ luồng này: state PostgreSQL và control-plane blueprint (Orca giữ trạng thái worker, CLI giữ sổ task); 6 file config rời (gộp vào `framework.json` + `profile.json`); các role cứng `coder-api/web/admin`, `qa-validator`, `release-manager`, `bug-manager`; `.opencode/agents` dạng subagent (Orca mở OpenCode ở agent chính nên các file đó không có tác dụng; thay bằng `opencode.json`); `.cursor`; workflow release lên `main` (ngoài phạm vi).
 - **Thêm**: Leader là coordinator duy nhất của Orca Run; profile dự án; plan có DAG và kiểm tra chồng path; review độc lập trên worktree riêng; vòng sửa có giới hạn; PR do Leader tạo và merge, kèm mô tả như người viết; quy trình xử lý merge conflict; bootstrap và upgrade an toàn; doctor; hook chặn push.
 
-`AGENT_MODEL_ALLOCATION_GUIDE.md` (v3) là tài liệu gợi ý model, nằm ngoài core: cách chọn model theo task, Leader đổi model theo giai đoạn, frontend thiết kế-trước, pilot và đo. Giá và model ID trong đó chưa được kiểm chứng lại; Leader chỉ dùng để đề xuất cho bạn duyệt.
+Thư mục `GUIDE/` (nằm ngoài core, rút ra từ chạy thử) gồm:
+- `UNIVERSAL EXECUTION & COST OPTIMIZATION GUIDE.md`: chuẩn chung về kích thước task, review delta, test phân tầng, ngân sách.
+- `AGENT_MODEL_ALLOCATION_GUIDE_ORCA.md`: phân bổ model cho luồng `ORCA_MANAGED` (luồng của framework này).
+- `AGENT_MODEL_ALLOCATION_GUIDE_NORMAL.md`: profile headless không Orca (daemon, auto-merge). **Ngoài phạm vi `ORCA_MANAGED`**, chưa có CLI hỗ trợ; chỉ tham khảo.
+
+Model ID và giá trong guide chỉ để Leader đề xuất cho bạn duyệt; ID thật lấy từ `opencode models` / `orca agent installed`.

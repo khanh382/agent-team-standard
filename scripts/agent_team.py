@@ -327,8 +327,32 @@ def reviewer_for(ctx: Ctx, task: dict) -> dict:
     return base
 
 
+def model_family(model: str) -> str:
+    """Model family for 'family' independence: provider prefix and version dropped
+    ('opencode-go/deepseek-v4-pro' and 'deepseek/deepseek-flash' → 'deepseek')."""
+    name = (model or "").strip().lower().rsplit("/", 1)[-1]
+    return name.split("-", 1)[0]
+
+
+def identity_value(mode: str, who: dict) -> str:
+    """Value compared by team.reviewer_must_differ_from_coder (model | agent | family | none)."""
+    if mode == "family":
+        return model_family(who.get("model") or "")
+    return who.get(mode) or ""
+
+
+def limit_value(ctx: Ctx, name: str) -> int:
+    """Loop limit: profile.limits override (project-owned) else framework.json limits."""
+    override = (ctx.profile.get("limits") or {}).get(name)
+    return int(override if override is not None else ctx.framework["limits"][name])
+
+
 def max_review_rounds(ctx: Ctx, task: dict) -> int:
-    return int(task.get("max_review_rounds") or ctx.framework["limits"]["max_review_rounds"])
+    return int(task.get("max_review_rounds") or limit_value(ctx, "max_review_rounds"))
+
+
+def max_conflict_rounds(ctx: Ctx, task: dict) -> int:
+    return int(task.get("max_merge_conflict_rounds") or limit_value(ctx, "max_merge_conflict_rounds"))
 
 
 # ----------------------------------------------------------------------------- validation (framework/profile/plan)
@@ -553,9 +577,10 @@ def cmd_doctor(ctx: Ctx, args) -> int:
             mode = team.get("reviewer_must_differ_from_coder", "model")
             rev = role_cfg(ctx, "reviewer")
             clash = [a["id"] for a in ctx.profile.get("apps", [])
-                     if mode != "none" and rev.get(mode) and rev.get(mode) == coder_for(ctx, a["id"]).get(mode)]
-            if mode != "none" and not rev.get(mode):
-                add("reviewer independence", "WARNING", f"chưa đặt {mode} cho reviewer nên chưa kiểm tra được")
+                     if mode != "none" and identity_value(mode, rev)
+                     and identity_value(mode, rev) == identity_value(mode, coder_for(ctx, a["id"]))]
+            if mode != "none" and not identity_value(mode, rev):
+                add("reviewer independence", "WARNING", f"chưa đặt {'model' if mode == 'family' else mode} cho reviewer nên chưa kiểm tra được")
             else:
                 add("reviewer independence", "WARNING" if clash else "READY",
                     f"reviewer trùng {mode} với coder của {', '.join(clash)}" if clash else f"khác {mode} (theo profile)")
@@ -871,12 +896,39 @@ def cmd_task_start(ctx: Ctx, args) -> int:
 
 def cmd_task_submit(ctx: Ctx, args) -> int:
     sha = check_sha(args.sha)
+    if args.tests == "fail":
+        raise CliError("Coder báo test fail — không chuyển REVIEW; gửi lại Coder sửa (hoặc `task block` nếu cần quyết định)")
+    gates = ctx.profile.get("quality_gates", {})
+    if gates.get("require_tests_on_submit") and args.tests != "pass" and not args.ci_url:
+        raise CliError("profile.quality_gates.require_tests_on_submit=true: cần --tests pass hoặc --ci-url (CI xanh trên đúng SHA)")
     with StateLock(ctx):
         task = load_task(ctx, args.id)
         task["head_sha"] = sha
-        transition(ctx, task, "REVIEW", args.reason or "coder worker_done succeeded", {"head_sha": sha})
+        evidence = {k: v for k, v in (("tests", args.tests), ("tests_note", args.tests_note), ("ci_url", args.ci_url)) if v}
+        if evidence:
+            evidence["head_sha"] = sha
+            task["submit_evidence"] = evidence
+        transition(ctx, task, "REVIEW", args.reason or "coder worker_done succeeded", {"head_sha": sha, **evidence})
         save_task(ctx, task)
     print(f"{task['task_id']} → REVIEW @ {sha[:12]} (vòng review kế tiếp: {task['review_rounds'] + 1})")
+    return 0
+
+
+def cmd_task_usage(ctx: Ctx, args) -> int:
+    """Record token/cost reported by Orca/provider for one dispatch (optional, never estimated by the framework)."""
+    fields = {"input_tokens": args.input_tokens, "output_tokens": args.output_tokens,
+              "cache_read_tokens": args.cache_read_tokens, "cache_write_tokens": args.cache_write_tokens, "cost": args.cost}
+    if all(v is None for v in fields.values()):
+        raise CliError("cần ít nhất một số liệu: --input-tokens/--output-tokens/--cache-read-tokens/--cache-write-tokens/--cost")
+    with StateLock(ctx):
+        task = load_task(ctx, args.id)
+        entry = {k: v for k, v in fields.items() if v is not None}
+        entry.update({"role": args.role, "agent": args.agent or "", "model": args.model or "", "estimated": bool(args.estimated),
+                      "review_round": task["review_rounds"], "note": args.note or "", "ts": now_iso()})
+        task.setdefault("usage", []).append(entry)
+        append_event(ctx, "task.usage", task["task_id"], entry)
+        save_task(ctx, task)
+    print(f"{task['task_id']}: đã ghi usage ({args.role}) — tổng {len(task['usage'])} bản ghi")
     return 0
 
 
@@ -900,10 +952,11 @@ def cmd_task_review(ctx: Ctx, args) -> int:
         mode = ctx.profile.get("team", {}).get("reviewer_must_differ_from_coder", "model")
         reviewer = {"agent": args.reviewer_agent or "", "model": args.reviewer_model or ""}
         if mode != "none":
-            if not reviewer.get(mode):
-                raise CliError(f"cần --reviewer-{mode} để kiểm tra tính độc lập")
-            if reviewer[mode] == task["coder"].get(mode):
-                raise CliError(f"reviewer trùng {mode} với coder ({reviewer[mode]}) — vi phạm review độc lập")
+            flag = "model" if mode == "family" else mode
+            if not identity_value(mode, reviewer):
+                raise CliError(f"cần --reviewer-{flag} để kiểm tra tính độc lập")
+            if identity_value(mode, reviewer) == identity_value(mode, task["coder"]):
+                raise CliError(f"reviewer trùng {mode} với coder ({identity_value(mode, reviewer)}) — vi phạm review độc lập")
         expected = reviewer_for(ctx, task)
         if expected.get("model") and reviewer["model"] and reviewer["model"] != expected["model"] and not args.accept_reviewer_mismatch:
             raise CliError(f"task risk={task.get('risk', 'medium')} cần reviewer model '{expected['model']}', nhận '{reviewer['model']}' "
@@ -955,7 +1008,7 @@ def cmd_task_conflict(ctx: Ctx, args) -> int:
         task = load_task(ctx, args.id)
         task["merge_conflict_rounds"] += 1
         task["conflict_note"] = args.note
-        if task["merge_conflict_rounds"] > ctx.framework["limits"]["max_merge_conflict_rounds"]:
+        if task["merge_conflict_rounds"] > max_conflict_rounds(ctx, task):
             transition(ctx, task, "BLOCKED", f"vượt max_merge_conflict_rounds — {args.note}")
         else:
             transition(ctx, task, "MERGE_CONFLICT", args.note)
@@ -1015,6 +1068,10 @@ def cmd_task_set(ctx: Ctx, args) -> int:
         if args.max_review_rounds is not None:
             task["max_review_rounds"] = args.max_review_rounds
             append_event(ctx, "task.limit_changed", task["task_id"], {"max_review_rounds": args.max_review_rounds, "reason": args.reason})
+        if args.max_merge_conflict_rounds is not None:
+            task["max_merge_conflict_rounds"] = args.max_merge_conflict_rounds
+            append_event(ctx, "task.limit_changed", task["task_id"],
+                         {"max_merge_conflict_rounds": args.max_merge_conflict_rounds, "reason": args.reason})
         if args.status:
             transition(ctx, task, args.status.upper(), args.reason)
         save_task(ctx, task)
@@ -1100,9 +1157,21 @@ def model_stats(tasks: List[dict]) -> List[dict]:
             r["first_pass"] += 1 if t["reviews"][0]["verdict"] == "pass" else 0
         r["merged"] += 1 if t["status"] in ("MERGED", "DONE") else 0
         r["blocked"] += 1 if t["status"] == "BLOCKED" else 0
+        # token/cost only from entries recorded via `task usage` (never estimated here)
+        for u in t.get("usage", []):
+            if u.get("role", "coder") != "coder":
+                if u.get("cost") is not None:
+                    r["other_roles_cost"] = round(r.get("other_roles_cost", 0.0) + u["cost"], 6)
+                continue
+            for src, dst in (("input_tokens", "tokens_in"), ("output_tokens", "tokens_out"), ("cache_read_tokens", "tokens_cache_read")):
+                if u.get(src) is not None:
+                    r[dst] = r.get(dst, 0) + u[src]
+            if u.get("cost") is not None:
+                r["cost"] = round(r.get("cost", 0.0) + u["cost"], 6)
     for r in rows.values():
         r["first_pass_rate"] = round(r["first_pass"] / r["reviewed"], 2) if r["reviewed"] else None
         r["avg_review_rounds"] = round(r["review_rounds"] / r["reviewed"], 2) if r["reviewed"] else None
+        r["cost_per_merged"] = round(r["cost"] / r["merged"], 4) if r.get("cost") is not None and r["merged"] else None
     return sorted(rows.values(), key=lambda x: x["coder"])
 
 
@@ -1113,11 +1182,16 @@ def cmd_report(ctx: Ctx, args) -> int:
         if args.json:
             print(json.dumps(stats, ensure_ascii=False, indent=2))
             return 0
-        print("Theo coder (agent/model) — chưa gồm token/chi phí (framework không thu thập; lấy từ Orca/provider nếu có):")
+        print("Theo coder (agent/model) — token/chi phí chỉ có nếu đã ghi bằng `task usage` (số thật từ Orca/provider, không ước đoán):")
         for r in stats:
-            print(f"  {r['coder']}: {r['tasks']} task, merged {r['merged']}, blocked {r['blocked']}, "
-                  f"qua review ngay vòng 1: {r['first_pass_rate'] if r['first_pass_rate'] is not None else 'n/a'}, "
-                  f"vòng review TB: {r['avg_review_rounds'] if r['avg_review_rounds'] is not None else 'n/a'}, conflict: {r['conflicts']}")
+            line = (f"  {r['coder']}: {r['tasks']} task, merged {r['merged']}, blocked {r['blocked']}, "
+                    f"qua review ngay vòng 1: {r['first_pass_rate'] if r['first_pass_rate'] is not None else 'n/a'}, "
+                    f"vòng review TB: {r['avg_review_rounds'] if r['avg_review_rounds'] is not None else 'n/a'}, conflict: {r['conflicts']}")
+            if "cost" in r or "tokens_in" in r:
+                line += (f", tokens in/out/cache: {r.get('tokens_in', 'n/a')}/{r.get('tokens_out', 'n/a')}/{r.get('tokens_cache_read', 'n/a')}"
+                         f", chi phí: {r.get('cost', 'n/a')}"
+                         + (f", chi phí/task merged: {r['cost_per_merged']}" if r.get("cost_per_merged") is not None else ""))
+            print(line)
         if not stats:
             print("  (chưa có task)")
         return 0
@@ -1294,6 +1368,21 @@ def build_parser() -> argparse.ArgumentParser:
     tsu.add_argument("id")
     tsu.add_argument("--sha", required=True)
     tsu.add_argument("--reason")
+    tsu.add_argument("--tests", choices=["pass", "fail", "skipped"], help="kết quả test Coder báo (fail → từ chối chuyển REVIEW)")
+    tsu.add_argument("--tests-note", help="lệnh đã chạy / ghi chú ngắn")
+    tsu.add_argument("--ci-url", help="CI đã xanh trên đúng SHA (link hoặc ID run)")
+    tus = add("usage", cmd_task_usage, "ghi token/chi phí thật của một dispatch (tùy chọn)", task, json_flag=False)
+    tus.add_argument("id")
+    tus.add_argument("--role", choices=["coder", "reviewer", "designer", "leader", "other"], default="coder")
+    tus.add_argument("--agent")
+    tus.add_argument("--model")
+    tus.add_argument("--input-tokens", type=int)
+    tus.add_argument("--output-tokens", type=int)
+    tus.add_argument("--cache-read-tokens", type=int)
+    tus.add_argument("--cache-write-tokens", type=int)
+    tus.add_argument("--cost", type=float, help="chi phí (đơn vị tiền tệ của provider)")
+    tus.add_argument("--estimated", action="store_true", help="số liệu là ước tính, không phải provider trả về")
+    tus.add_argument("--note")
     tr = add("review", cmd_task_review, "ghi kết quả review (→ APPROVED / CHANGES_REQUESTED / BLOCKED)", task, json_flag=False)
     tr.add_argument("id")
     tr.add_argument("--verdict", choices=["pass", "changes"], required=True)
@@ -1324,6 +1413,7 @@ def build_parser() -> argparse.ArgumentParser:
     tse.add_argument("--status")
     tse.add_argument("--reason", required=True)
     tse.add_argument("--max-review-rounds", type=int)
+    tse.add_argument("--max-merge-conflict-rounds", type=int)
 
     pb = add("pr-body", cmd_pr_body, "tạo tiêu đề + mô tả PR từ task và review", json_flag=False)
     pb.add_argument("id")

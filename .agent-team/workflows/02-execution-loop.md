@@ -45,7 +45,7 @@ Nhóm tối đa khoảng 4 worker mỗi đợt, rồi **kết thúc lượt** v�
   - `git ls-remote origin <branch>` trùng head SHA trong báo cáo.
   - Không có file ngoài `paths` (`git diff --name-only origin/dev...origin/<branch>`).
   - Sai thì gửi lại Coder, không chuyển REVIEW.
-- Ổn thì `task submit <ID> --sha <head_sha>`.
+- Ổn thì `task submit <ID> --sha <head_sha> --tests pass|skipped [--tests-note "<lệnh>"] [--ci-url <run>]`. `--tests fail` bị CLI từ chối (gửi lại Coder). Nếu profile bật `quality_gates.require_tests_on_submit` thì bắt buộc `--tests pass` hoặc `--ci-url`. Có CI xanh trên đúng SHA thì ghi vào brief reviewer để Reviewer bỏ qua test nặng.
 
 ## Bước 4 — Review độc lập
 1. `task brief <ID> --role reviewer --write` → tạo worktree review từ `origin/<task_branch>` → dispatch Reviewer. Agent/model do brief chỉ định: mặc định `team.roles.reviewer`, nâng lên theo `risk` của task (`team.reviewer_by_risk`), và luôn **khác Coder** theo profile. Dùng đúng model brief ghi; `task review` từ chối reviewer thấp hơn mức risk yêu cầu.
@@ -75,7 +75,7 @@ Xem `03-pr-and-merge.md`.
 - `task set <ID> --status DONE` khi không còn việc hậu kiểm (smoke test trên dev hay staging nếu dự án có).
 
 ## Đo hiệu quả từng model
-`python3 scripts/agent_team.py report --by-model` cho biết mỗi model Coder: số task, tỷ lệ qua review ngay vòng 1, số vòng review trung bình, conflict. Dùng số này (kèm chi phí lấy từ Orca/provider nếu có) để chỉnh model ở các task sau; framework không tự thu thập token/chi phí.
+`python3 scripts/agent_team.py report --by-model` cho biết mỗi model Coder: số task, tỷ lệ qua review ngay vòng 1, số vòng review trung bình, conflict. Dùng số này để chỉnh model ở các task sau. Token/chi phí là tùy chọn: Leader ghi số thật lấy từ Orca/provider bằng `task usage <ID> --role coder --model <m> --input-tokens … --cost …` (không ước đoán; nếu buộc phải ước thì thêm `--estimated`). `report --by-model` sẽ cộng lại và tính chi phí trên mỗi task đã merge.
 
 ## Song song mặc định: 3 Coder (backend / frontend / admin)
 Profile mặc định có 3 app, mỗi app một Coder. Đổi số lượng qua `team.max_parallel_coders` và `apps`. Cùng một app có thể chạy hai task song song nếu `paths` tách biệt và `max_parallel_coders` cho phép.

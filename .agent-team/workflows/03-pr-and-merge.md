@@ -10,6 +10,8 @@ Khi có nhiều task APPROVED cùng lúc, merge **lần lượt**. Ưu tiên tas
 
 ## 2. Tạo PR
 
+Mặc định tạo PR sau khi review `pass`. Muốn CI chạy sớm song song với review (tiết kiệm thời gian), Leader được mở **draft PR** ngay khi `task submit`; khi đó ghi số PR bằng `task pr` sau, và chỉ merge sau khi review pass đúng SHA và PR đã chuyển sang ready.
+
 ```bash
 python3 scripts/agent_team.py pr-body T-0001 --write          # tạo file mô tả PR dễ đọc, như người thật viết
 gh pr create --base dev --head <task_branch> --title "<title từ pr-body>" --body-file <file>

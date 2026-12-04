@@ -287,6 +287,81 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("độc lập", res.stderr)
 
+    def set_profile(self, fn):
+        p = self.ws.repo / ".agent-team/project/profile.json"
+        prof = json.loads(p.read_text())
+        fn(prof)
+        p.write_text(json.dumps(prof, indent=2))
+
+    def test_model_family_helper(self):
+        f = agent_team.model_family
+        self.assertEqual(f("opencode-go/deepseek-v4-pro"), "deepseek")
+        self.assertEqual(f("deepseek/deepseek-flash"), "deepseek")
+        self.assertEqual(f("claude-sonnet-5-5"), "claude")
+        self.assertEqual(f(""), "")
+
+    def test_family_independence_mode(self):
+        self.set_profile(lambda p: p["team"].update({"reviewer_must_differ_from_coder": "family"}))
+        self.ok("task", "start", "T-0001", "--dispatch", "d-1")
+        self.ok("task", "submit", "T-0001", "--sha", SHA1)
+        res = self.review("T-0001", "pass", SHA1, self.pass_report, model="coder-v2-pro")  # same family "coder"
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("độc lập", res.stderr)
+        self.assertEqual(self.review("T-0001", "pass", SHA1, self.pass_report, model="reviewer-model").returncode, 0)
+
+    def test_independence_none_mode_allows_same_model(self):
+        def loosen(p):
+            p["team"]["reviewer_must_differ_from_coder"] = "none"
+            p["team"]["roles"]["reviewer"]["model"] = "coder-model"  # same model as the coder, on purpose
+        self.set_profile(loosen)
+        self.ok("task", "start", "T-0001", "--dispatch", "d-1")
+        self.ok("task", "submit", "T-0001", "--sha", SHA1)
+        self.assertEqual(self.review("T-0001", "pass", SHA1, self.pass_report, model="coder-model").returncode, 0)
+
+    def test_profile_limits_override_framework(self):
+        self.set_profile(lambda p: p.update({"limits": {"max_review_rounds": 1}}))
+        self.ok("task", "start", "T-0001", "--dispatch", "d-1")
+        self.ok("task", "submit", "T-0001", "--sha", SHA1)
+        self.assertEqual(self.review("T-0001", "changes", SHA1, self.changes_report).returncode, 0)
+        self.assertEqual(self.status("T-0001"), "BLOCKED")
+
+    def test_task_override_of_conflict_limit(self):
+        self.ok("task", "set", "T-0001", "--max-merge-conflict-rounds", "5", "--reason", "pilot")
+        self.to_approved("T-0001")
+        self.ok("task", "pr", "T-0001", "--url", "u", "--number", "1")
+        for i in range(3):  # framework default would BLOCK on the 3rd
+            self.ok("task", "conflict", "T-0001", "--note", f"c{i}")
+            if i < 2:
+                self.ok("task", "start", "T-0001")
+                self.ok("task", "submit", "T-0001", "--sha", f"{i + 4}" * 40)
+                self.assertEqual(self.review("T-0001", "pass", f"{i + 4}" * 40, self.pass_report).returncode, 0)
+                self.ok("task", "pr", "T-0001", "--url", "u", "--number", "1")
+        self.assertEqual(self.status("T-0001"), "MERGE_CONFLICT")
+
+    def test_submit_rejects_failed_tests_and_can_require_evidence(self):
+        self.ok("task", "start", "T-0001", "--dispatch", "d-1")
+        self.fail("task", "submit", "T-0001", "--sha", SHA1, "--tests", "fail")
+        self.assertEqual(self.status("T-0001"), "IN_PROGRESS")
+        self.ok("task", "submit", "T-0001", "--sha", SHA1)  # evidence optional by default
+        self.assertEqual(self.status("T-0001"), "REVIEW")
+        self.ok("task", "set", "T-0001", "--status", "BLOCKED", "--reason", "reset for test")
+        self.ok("task", "set", "T-0001", "--status", "IN_PROGRESS", "--reason", "retry")
+        self.set_profile(lambda p: p["quality_gates"].update({"require_tests_on_submit": True}))
+        self.fail("task", "submit", "T-0001", "--sha", SHA2)
+        self.ok("task", "submit", "T-0001", "--sha", SHA2, "--ci-url", "https://ci.example/run/1")
+        self.assertEqual(json.loads(self.ws.cli("task", "show", "T-0001").stdout)["submit_evidence"]["ci_url"],
+                         "https://ci.example/run/1")
+
+    def test_usage_recorded_and_reported_by_model(self):
+        self.fail("task", "usage", "T-0001")  # needs at least one number
+        self.ok("task", "usage", "T-0001", "--role", "coder", "--model", "coder-model",
+                "--input-tokens", "1000", "--output-tokens", "200", "--cost", "0.25")
+        self.ok("task", "usage", "T-0001", "--role", "reviewer", "--cost", "0.5")
+        stats = json.loads(self.ws.cli("report", "--by-model", "--json").stdout)
+        row = next(r for r in stats if "coder-model" in r["coder"])
+        self.assertEqual((row["tokens_in"], row["tokens_out"], row["cost"], row["other_roles_cost"]), (1000, 200, 0.25, 0.5))
+        self.assertIn("chi phí", self.ok("report", "--by-model").stdout)
+
     def test_pass_with_blocking_findings_or_failed_tests_rejected(self):
         self.ok("task", "start", "T-0001", "--dispatch", "d-1")
         self.ok("task", "submit", "T-0001", "--sha", SHA1)

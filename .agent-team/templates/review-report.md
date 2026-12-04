@@ -14,8 +14,11 @@
 | Criterion | Đạt? | Bằng chứng |
 |---|---|---|
 
+## Finding vòng trước (chỉ vòng ≥ 2, delta review)
+<!-- F-01: VERIFIED | OPEN | ACCEPTED_EXCEPTION — ghi chú ngắn. Không dùng dòng bắt đầu bằng "- [MAJOR]" ở mục này -->
+
 ## Findings
-<!-- Mỗi finding một dòng bắt đầu bằng "- [BLOCKER]" / "- [MAJOR]" / "- [MINOR]" / "- [NIT]" để CLI tự trích xuất -->
-- [MAJOR] path/to/file.ext:42 — vấn đề; bằng chứng; tác động; đề xuất sửa; test cần thêm
+<!-- Mỗi finding một dòng bắt đầu bằng "- [BLOCKER]" / "- [MAJOR]" / "- [MINOR]" / "- [NIT]" để CLI tự trích xuất. Nên đặt ID ngay sau mức (F-01, F-02…) để vòng sau tham chiếu -->
+- [MAJOR] F-01 path/to/file.ext:42 — vấn đề; bằng chứng; tác động; đề xuất sửa; test cần thêm
 
 ## Chưa kiểm tra được
